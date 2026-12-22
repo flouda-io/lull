@@ -1,0 +1,105 @@
+# Lull
+
+A calm markdown editor for GTK, with vim keys.
+
+The name is the test: if something doesn't belong in an app called Lull, it
+doesn't go in.
+
+> [!NOTE]
+> This is an early experiment, not the finished app. It opens one note at a time
+> and only saves inside `test-notes/`.
+
+## What works
+
+- **Live preview:** markdown is styled as you write. Its syntax is hidden, except
+  on the cursor's line and on selected lines, which show the source.
+- **Vim keys:** including visual block mode, search as you type, and `:` commands.
+- **Your theme:** all colors come from your GTK theme.
+- **Links:** follow them to headings, other notes and the web, and come back.
+- **Code blocks** with syntax highlighting.
+- **Plain files:** notes stay ordinary `.md` files. Lull won't silently overwrite
+  a note that changed on disk, or close with unsaved changes.
+
+## Running it
+
+Lull is developed on Arch Linux with Hyprland. Install what it needs:
+
+```bash
+sudo pacman -S --needed python python-gobject gtk4 libadwaita gtksourceview5 tree-sitter tree-sitter-markdown
+```
+
+Make a note and open it, from the root of this repository:
+
+```bash
+mkdir -p test-notes && touch test-notes/hello.md
+python first-test/main.py test-notes/hello.md
+```
+
+Git ignores `test-notes/`. Use copies of your notes there, not the originals.
+There is no autosave, so remember `:w`.
+
+## Keys
+
+The usual vim keys work. These are worth knowing:
+
+| Key | What it does |
+| --- | --- |
+| `Enter` or `gd` | follow the link under the cursor, or the only one on the line |
+| `Ctrl+O` | go back |
+| `/` `?` `n` `N` `*` `#` | search |
+| `Esc` | clear the search highlights |
+| `Ctrl+V` | visual block |
+| `Ctrl+=` `Ctrl+-` `Ctrl+0` | bigger, smaller or normal text |
+
+| Command | What it does |
+| --- | --- |
+| `:w` `:q` `:wq` | save, quit, or both |
+| `:w!` | save even if the file changed on disk |
+| `:q!` | quit and drop unsaved changes |
+| `:dim` | show all markdown syntax |
+| `:hide` | hide it again |
+
+Search patterns are Python regular expressions, and case-sensitive. Start one with
+`(?i)` to ignore case.
+
+## Colors
+
+Lull picks fitting colors from your theme. To choose your own, define any of these
+in `~/.config/gtk-4.0/gtk.css` and restart Lull:
+
+```css
+@define-color lull_h1 #cc241d;
+@define-color lull_link #d65d0e;
+```
+
+| For | Names, each starting with `lull_` |
+| --- | --- |
+| The page | `background` `text` `accent` |
+| Headings | `h1` `h2` `h3` `h4` `h5` `h6` |
+| Text | `bold` `bullet` `code` `link` `target` (a link's address) |
+| Code blocks | `keyword` `string` `function` `type` `number` |
+
+## The code
+
+Everything is in `first-test/`:
+
+| File | Job |
+| --- | --- |
+| `main.py` | the window, files, links and commands |
+| `preview.py` | styles the text and hides syntax |
+| `markdown_spans.py` | finds out what is what in the markdown |
+| `treesitter.py` | talks to the tree-sitter library |
+| `list_layout.py` | lines up lists |
+| `note_view.py` | draws bullets, checkboxes, rules and quote bars |
+| `colors.py` | gets colors from the theme, and colors code |
+| `vim.py` | the only way into vim |
+| `vim_block.py` | visual block mode |
+| `search.py` | search |
+
+## Not planned
+
+Plugins, a graph view, ribbons, sync, or a maze of settings.
+
+## License
+
+GPL-3.0-or-later
