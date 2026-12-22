@@ -1,0 +1,373 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Styles markdown in the text itself and hides its marks away from the cursor.
+
+The cursor's line, and every selected line, always shows its raw text. So vim
+never edits text you can't see. This also avoids a GtkSourceView trap: pasting
+over a visual selection drops hidden characters from the text it replaces.
+"""
+
+import re
+from bisect import bisect_right
+from typing import NamedTuple
+
+from gi.repository import Gdk, GLib, Pango
+
+from colors import faded
+from list_layout import ListLayout
+from markdown_spans import DEEPEST_QUOTE, parse
+from note_view import MARGIN, QUOTE_INDENT
+
+HEADING_SCALES = {"h1": 1.6, "h2": 1.4, "h3": 1.25, "h4": 1.15, "h5": 1.05, "h6": 1.0}
+
+# Syntax that looks different on the cursor's line, and its look elsewhere.
+SIGNS = {
+    "mark": "hidden",
+    "bullet": "clear",
+    "todo": "clear",
+    "done": "clear",
+    "dropped": "clear",
+    "rule": "clear",
+    "renumbered": "clear",
+}
+
+
+class Decorations(NamedTuple):
+    """What the view draws on one line. Positions are offsets in the whole text."""
+
+    quotes: int = 0  # how deep
+    sign: tuple[str, int] | None = None  # which one, and where
+    number: tuple[str, int] | None = None  # the text to draw, and where
+    guides: tuple[int, ...] = ()  # the list signs to draw a line below
+    current: bool = False
+
+
+class LivePreview:
+    def __init__(self, view, colors, monospace, highlight):
+        self._view = view
+        self._highlight = highlight
+        self._buffer = buffer = view.get_buffer()
+        self.hide_marks = True
+        self._revealed = False
+
+        # What each markdown object looks like. Later ones win over earlier ones.
+        text = colors["text"]
+        styles = {
+            **{
+                f"quote{depth}": {
+                    "foreground_rgba": faded(text, 0.75),
+                    "left_margin": MARGIN + depth * QUOTE_INDENT,
+                }
+                for depth in range(1, DEEPEST_QUOTE + 1)
+            },
+            "code_block": {
+                "family": monospace,
+                "paragraph_background_rgba": faded(text, 0.06),
+            },
+            "table": {"family": monospace},
+            # Before headings, so that bold text in one keeps the heading's color.
+            "bold": {
+                "weight": Pango.Weight.BOLD,
+                "foreground_rgba": colors["bold"],
+            },
+            **{
+                name: {
+                    "scale": scale,
+                    "weight": Pango.Weight.BOLD,
+                    "foreground_rgba": colors[name],
+                }
+                for name, scale in HEADING_SCALES.items()
+            },
+            "italic": {"style": Pango.Style.ITALIC},
+            "strike": {"strikethrough": True, "foreground_rgba": faded(text, 0.5)},
+            "code": {"family": monospace, "foreground_rgba": colors["code"]},
+            "link_text": {"foreground_rgba": colors["link"]},
+            "number": {"foreground_rgba": colors["bullet"]},
+            "dim": {"foreground_rgba": faded(text, 0.4)},
+            "target": {"foreground_rgba": colors["target"]},
+            # Keeps its room, because the view draws something there instead.
+            # Not 0, because GTK draws text with an alpha of 0 as if it had none set.
+            "clear": {"foreground_rgba": faded(text, 0.002)},
+            "hidden": {"invisible": True},
+        }
+        self._tags = {
+            name: buffer.create_tag(None, **style) for name, style in styles.items()
+        }
+
+        self._lists = ListLayout(view)
+
+        self._lines = []
+        self._starts = [0]  # character offset where each line starts
+        self._raw = (0, 0)  # first and last line shown raw
+        self._raw_anchor = None  # where a visual block starts, if there is one
+        self._text_changed = True
+        self._idle = 0
+
+        # Marks, because they move along with edits. True: stays put when text is
+        # inserted right at it. False: moves past that text.
+        start = buffer.get_start_iter()
+        self._dirty = None
+        self._dirty_marks = (
+            buffer.create_mark(None, start, True),
+            buffer.create_mark(None, start, False),
+        )
+        self._raw_marks = (
+            buffer.create_mark(None, start, True),
+            buffer.create_mark(None, start, False),
+        )
+
+        buffer.connect_after("insert-text", self._on_insert)
+        buffer.connect_after("delete-range", self._on_delete)
+        buffer.connect("changed", self._on_changed)
+        buffer.connect("mark-set", self._on_mark_set)
+        self._schedule()
+
+    def set_hide_marks(self, hide):
+        self.hide_marks = hide
+        self.flush()
+        self._paint(0, len(self._lines) - 1)
+
+    def reveal(self, everything):
+        """Hide nothing for a moment, for code that can't handle hidden text."""
+        self._revealed = everything
+        self.flush()
+        self._paint(0, len(self._lines) - 1)
+
+    def set_raw_anchor(self, mark):
+        self._raw_anchor = mark
+        self._schedule()
+
+    def flush(self):
+        """Do any waiting update now. Called before each key reaches vim."""
+        if self._idle:
+            GLib.source_remove(self._idle)
+            self._idle = 0
+            self._update()
+
+    # --- noticing changes
+
+    def _on_insert(self, _buffer, end, text, length):
+        inserted = len(text.encode()[:length].decode(errors="ignore"))
+        self._touch(end.get_offset() - inserted, end.get_offset())
+
+    def _on_delete(self, _buffer, start, _end):
+        self._touch(start.get_offset(), start.get_offset())
+
+    def _touch(self, first, last):
+        if self._dirty:
+            first = min(first, self._offset(self._dirty_marks[0]))
+            last = max(last, self._offset(self._dirty_marks[1]))
+        self._dirty = True
+        self._place(self._dirty_marks, first, last)
+
+    def _on_changed(self, _buffer):
+        self._text_changed = True
+        self._schedule()
+
+    def _on_mark_set(self, buffer, _where, mark):
+        if mark in (buffer.get_insert(), buffer.get_selection_bound()):
+            self._schedule()
+
+    def _schedule(self):
+        # High priority: runs before the next frame, so nothing flickers.
+        if not self._idle:
+            self._idle = GLib.idle_add(self._on_idle, priority=GLib.PRIORITY_HIGH_IDLE)
+
+    def _on_idle(self):
+        self._idle = 0
+        self._update()
+        return GLib.SOURCE_REMOVE
+
+    # --- updating
+
+    def _update(self):
+        repaint = self._reparse() if self._text_changed else None
+
+        old_raw = self._lines_between(self._raw_marks)
+        self._raw = self._lines_between(
+            (
+                self._buffer.get_insert(),
+                self._raw_anchor or self._buffer.get_selection_bound(),
+            )
+        )
+        self._place(
+            self._raw_marks, self._starts[self._raw[0]], self._starts[self._raw[1]]
+        )
+
+        if repaint:
+            self._paint(*repaint)
+        if old_raw != self._raw:
+            for line in range(old_raw[0], old_raw[1] + 1):
+                if not self._raw[0] <= line <= self._raw[1]:
+                    self._paint_marks(line)
+            for line in range(self._raw[0], self._raw[1] + 1):
+                self._paint_marks(line)
+            # Showing marks can push the cursor's line around.
+            self._view.scroll_mark_onscreen(self._buffer.get_insert())
+            # The highlighted line and list guides are drawn, so ask for a new frame.
+            self._view.queue_draw()
+
+    def _reparse(self):
+        """Parse the text again and return the first and last line to repaint."""
+        start, end = self._buffer.get_bounds()
+        old = self._lines
+        # True: include hidden characters. Leaving them out would lose text.
+        new = parse(self._buffer.get_text(start, end, True), self._highlight)
+
+        shared = min(len(old), len(new))
+        above = 0
+        while above < shared and old[above] == new[above]:
+            above += 1
+        below = 0
+        while below < shared - above and old[-1 - below] == new[-1 - below]:
+            below += 1
+        first, last = above, len(new) - 1 - below
+
+        self._lines = new
+        self._starts = [0]
+        for line in new[:-1]:
+            self._starts.append(self._starts[-1] + len(line.text) + 1)
+        self._text_changed = False
+
+        # An edit can leave equal text without its tags (think yyp), so the
+        # edited lines are always repainted.
+        if self._dirty:
+            edited = self._lines_between(self._dirty_marks)
+            first, last = min(first, edited[0]), max(last, edited[1])
+            self._dirty = None
+        return (first, min(last, len(new) - 1)) if first <= last else None
+
+    # --- painting
+
+    def _paint(self, first, last):
+        start = self._iter(self._starts[first])
+        end = self._iter(self._starts[last] + len(self._lines[last].text) + 1)
+        for tag in self._tags.values():
+            self._buffer.remove_tag(tag, start, end)
+        self._lists.clear(start, end)
+        for line in range(first, last + 1):
+            for span in self._lines[line].spans:
+                kind = span.kind
+                if kind in SIGNS:
+                    raw_kind = "number" if kind == "renumbered" else "dim"
+                    kind = raw_kind if self._shown_raw(line) else SIGNS[kind]
+                self._apply(kind, line, span)
+            if self._lines[line].item:
+                self._lists.apply(self._lines[line], self._starts[line])
+
+    def lay_out_lists(self):
+        """Measure every list again. The view calls this when the font changes."""
+        self.flush()
+        self._lists.forget()
+        for line, found in enumerate(self._lines):
+            if found.item:
+                self._lists.apply(found, self._starts[line])
+
+    def _paint_marks(self, line):
+        if any(span.kind in SIGNS for span in self._lines[line].spans):
+            self._paint(line, line)
+
+    def _shown_raw(self, line):
+        everything = self._revealed or not self.hide_marks
+        return everything or self._raw[0] <= line <= self._raw[1]
+
+    def _apply(self, kind, line, span):
+        if kind not in self._tags:
+            # A color from a code block, such as "#ea6962".
+            color = Gdk.RGBA()
+            color.parse(kind)
+            tag = self._buffer.create_tag(None, foreground_rgba=color)
+            # Below everything else, so that a selection stays readable.
+            tag.set_priority(self._tags["code_block"].get_priority() + 1)
+            self._tags[kind] = tag
+        start = self._starts[line]
+        self._buffer.apply_tag(
+            self._tags[kind],
+            self._iter(start + span.start),
+            self._iter(start + span.end),
+        )
+
+    # --- questions from the view and the window
+
+    def decorations(self, offset):
+        line = bisect_right(self._starts, offset) - 1
+        if line >= len(self._lines):
+            return Decorations()
+        quotes, sign, number = 0, None, None
+        for span in self._lines[line].spans:
+            if span.kind.startswith("quote"):
+                quotes = int(span.kind.removeprefix("quote"))
+            elif SIGNS.get(span.kind) == "clear" and not self._shown_raw(line):
+                where = self._starts[line] + span.start
+                if span.kind == "renumbered":
+                    number = self._lines[line].number, where
+                else:
+                    sign = span.kind, where
+        guides = tuple(
+            self._starts[line - guide.lines_up] + guide.column
+            for guide in self._lines[line].guides
+        )
+        cursor = self._offset(self._buffer.get_insert())
+        current = line == bisect_right(self._starts, cursor) - 1
+        return Decorations(quotes, sign, number, guides, current)
+
+    def link_at_cursor(self):
+        """The link under the cursor, or the only one on its line, or None."""
+        self.flush()
+        offset = self._offset(self._buffer.get_insert())
+        line = bisect_right(self._starts, offset) - 1
+        column = offset - self._starts[line]
+        links = self._lines[line].links
+        for link in links:
+            if link.start <= column < link.end:
+                return link
+        return links[0] if len(links) == 1 else None
+
+    def find_heading(self, anchor, text, after):
+        """The offset of the heading that a link such as [text](#anchor) means.
+
+        Many notes have anchors that no heading matches, so the link's text counts
+        too. Of several matches the biggest heading wins, then the first one after
+        the link, whose offset is after.
+        """
+        self.flush()
+        headings = [
+            (span.kind, start, _slug(line.text))
+            for start, line in zip(self._starts, self._lines, strict=True)
+            for span in line.spans
+            if span.kind in HEADING_SCALES
+        ]
+        for wanted in (_slug(anchor), _slug(text)):
+            found = [
+                (kind, start < after, start)
+                for kind, start, slug in headings
+                if wanted and slug == wanted
+            ]
+            if found:
+                return min(found)[-1]
+        return None
+
+    # --- positions
+
+    def _iter(self, offset):
+        return self._buffer.get_iter_at_offset(offset)
+
+    def _offset(self, mark):
+        return self._buffer.get_iter_at_mark(mark).get_offset()
+
+    def _place(self, marks, first, last):
+        self._buffer.move_mark(marks[0], self._iter(first))
+        self._buffer.move_mark(marks[1], self._iter(last))
+
+    def _lines_between(self, marks):
+        first, last = sorted(self._offset(mark) for mark in marks)
+        return (
+            bisect_right(self._starts, first) - 1,
+            bisect_right(self._starts, last) - 1,
+        )
+
+
+def _slug(heading):
+    """The anchor most markdown tools give a heading."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)  # keep a link's text
+    text = " ".join(text.strip("# \t").lower().split())
+    return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")

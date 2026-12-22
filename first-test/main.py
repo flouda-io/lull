@@ -1,0 +1,334 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Lull's first test: do vim keys feel right around hidden markdown marks?
+
+    python first-test/main.py [note.md]
+
+One window, one note. This is an experiment, not the app.
+"""
+
+import re
+import sys
+from pathlib import Path
+from urllib.parse import unquote
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gsk", "4.0")
+gi.require_version("Graphene", "1.0")
+gi.require_version("Adw", "1")
+gi.require_version("GtkSource", "5")
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, GtkSource, Pango
+
+from colors import CodeHighlighter, faded, source_scheme, theme_colors
+from note_view import MARGIN, NoteView
+from preview import LivePreview
+from vim import Vim
+
+TEST_NOTES = Path(__file__).resolve().parent.parent / "test-notes"
+DEFAULT_NOTE = TEST_NOTES / "drafts" / "selinux.md"
+
+# Sizes and spacing only. Every color comes from the user's theme.
+CSS = """
+.status { margin: 6px 12px; }
+"""
+TEXT_SIZE = 1.15  # compared to the desktop's normal text
+COLUMN_WIDTH = 760
+
+# With Ctrl. The value is the zoom step, or 0 to go back to normal.
+ZOOM_KEYS = {
+    Gdk.KEY_equal: 1,
+    Gdk.KEY_plus: 1,
+    Gdk.KEY_KP_Add: 1,
+    Gdk.KEY_minus: -1,
+    Gdk.KEY_KP_Subtract: -1,
+    Gdk.KEY_0: 0,
+    Gdk.KEY_KP_0: 0,
+}
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app, path):
+        super().__init__(application=app, title=path.name)
+        self.set_default_size(900, 900)
+        self._path = path
+        self._on_disk = None  # the file as we last read or wrote it
+        self._message = ""
+        self._history = []  # where followed links came from: (path, offset)
+
+        self._buffer = GtkSource.Buffer()
+        self._buffer.set_highlight_syntax(False)
+        self._buffer.set_highlight_matching_brackets(False)
+        self._view = view = NoteView(buffer=self._buffer)
+        view.add_css_class("note")
+        view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        # All the spacing goes above lines. Any gap below a line with hidden text can
+        # crash GTK when drawing or clicking there (GTK issue 8346, still in 4.24.2).
+        view.set_pixels_above_lines(6)
+        view.set_pixels_below_lines(0)
+        view.set_pixels_inside_wrap(4)
+        view.set_left_margin(MARGIN)
+        view.set_right_margin(MARGIN)
+        view.set_top_margin(48)
+        view.set_bottom_margin(48)
+
+        self._column = Adw.ClampScrollable(child=view)
+        self._zoom = 0
+        self._zoom_css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(
+            self.get_display(),
+            self._zoom_css,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+        self._apply_zoom()
+
+        scroller = Gtk.ScrolledWindow(child=self._column, vexpand=True)
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.add_css_class("view")
+
+        self._status = Gtk.Label(xalign=0)
+        self._status.add_css_class("status")
+        self._status.add_css_class("dim-label")
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(scroller)
+        box.append(self._status)
+        self.set_content(box)
+
+        colors = theme_colors(view)
+        scheme = source_scheme(colors)
+        self._buffer.set_style_scheme(scheme)
+
+        self._load(path)
+        font = Adw.StyleManager.get_default().get_monospace_font_name()
+        monospace = _font_family(font)
+        highlighter = CodeHighlighter(scheme)
+        self._preview = LivePreview(view, colors, monospace, highlighter.highlight)
+        view.colors = colors
+        view.preview = self._preview
+        self._vim = Vim(
+            view,
+            {
+                "w": lambda _: self._save(),
+                "w!": lambda _: self._save(force=True),
+                "wq": lambda _: self._save() and self._quit(),
+                "q": lambda _: self._quit(),
+                "q!": lambda _: self._quit(force=True),
+                # The same for now, with only one note open.
+                "wa": lambda _: self._save(),
+                "wqa": lambda _: self._save() and self._quit(),
+                "xa": lambda _: self._save() and self._quit(),
+                "qa": lambda _: self._quit(),
+                "qa!": lambda _: self._quit(force=True),
+                "hide": lambda _: self._preview.set_hide_marks(True),
+                "dim": lambda _: self._preview.set_hide_marks(False),
+            },
+            self._show_status,
+            self._preview.set_raw_anchor,
+            {
+                "block": {
+                    "foreground_rgba": colors["background"],
+                    "background_rgba": colors["text"],
+                },
+                "match": {"background_rgba": faded(colors["accent"], 0.25)},
+                "current": {
+                    "foreground_rgba": colors["background"],
+                    "background_rgba": colors["accent"],
+                },
+            },
+            self._follow_link,
+            self._go_back,
+            self._preview.reveal,
+        )
+
+        # On the window, so it runs before the key reaches vim in the text.
+        keys = Gtk.EventControllerKey.new()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self._before_key)
+        self.add_controller(keys)
+
+        self.connect("close-request", self._on_close)
+        self._show_status()
+        view.grab_focus()
+
+    # --- status line
+
+    def _before_key(self, _controller, keyval, _keycode, state):
+        self._preview.flush()
+        if self._message:
+            self._say("")
+        if state & Gdk.ModifierType.CONTROL_MASK and keyval in ZOOM_KEYS:
+            self._change_zoom(ZOOM_KEYS[keyval])
+            return True
+        return self._vim.handle_key(keyval, state)
+
+    # --- zoom
+
+    def _change_zoom(self, step):
+        self._zoom = max(-4, min(self._zoom + step, 15)) if step else 0
+        self._apply_zoom()
+        self._say(f"text size {100 + self._zoom * 10}%")
+
+    def _apply_zoom(self):
+        factor = 1 + self._zoom / 10
+        size = TEXT_SIZE * factor
+        self._zoom_css.load_from_string(f".note {{ font-size: {size:.3f}em; }}")
+        # The column grows with the text, so lines keep about the same words.
+        self._column.set_maximum_size(round(COLUMN_WIDTH * factor))
+
+    # --- messages
+
+    def _say(self, message):
+        self._message = message
+        self._show_status()
+
+    def _show_status(self):
+        self._status.set_label(self._message or self._vim.status)
+
+    # --- the file
+
+    def _load(self, path):
+        """Show a note. Returns False, and changes nothing, if that fails."""
+        try:
+            data = path.read_bytes()
+            text = data.decode()
+        except OSError as error:
+            self._say(f"can't open {path.name}: {error.strerror}")
+            return False
+        except UnicodeDecodeError:
+            self._say(f"can't open {path.name}: not a text file")
+            return False
+        self._path, self._on_disk = path, data
+        self.set_title(path.name)
+        self._buffer.begin_irreversible_action()
+        self._buffer.set_text(text)
+        self._buffer.end_irreversible_action()
+        self._buffer.set_modified(False)
+        self._buffer.place_cursor(self._buffer.get_start_iter())
+        return True
+
+    # --- links
+
+    def _follow_link(self):
+        """Returns False if there is no link here, so the key keeps its meaning."""
+        link = self._preview.link_at_cursor()
+        if link is None:
+            return False
+        target = link.target
+        if re.match(r"(https?://|mailto:)", target):
+            Gtk.UriLauncher.new(target).launch(self, None, None)
+            return True
+        if re.match(r"[a-z][a-z0-9+.-]*:", target, re.IGNORECASE):
+            self._say(f"not opened: {target}")
+            return True
+
+        name, _, anchor = target.partition("#")
+        path = self._path
+        if name:
+            path = (self._path.parent / unquote(name)).resolve()
+            if not path.suffix:
+                path = path.with_suffix(".md")
+        came_from = (self._path, self._cursor_offset())
+        if not self._switch_to(path):
+            return True
+        self._history.append(came_from)
+        if anchor:
+            # In another note, no heading comes before the link.
+            after = came_from[1] if path == came_from[0] else 0
+            offset = self._preview.find_heading(unquote(anchor), link.text, after)
+            if offset is None:
+                self._say(f"no heading for {link.text or anchor}")
+            else:
+                self._show_offset(offset)
+        return True
+
+    def _go_back(self):
+        if not self._history:
+            return False
+        path, offset = self._history[-1]
+        if self._switch_to(path):
+            self._history.pop()
+            self._show_offset(offset)
+        return True
+
+    def _switch_to(self, path):
+        if path == self._path:
+            return True
+        if not path.is_file():
+            self._say(f"no such note: {path.name}")
+            return False
+        if self._buffer.get_modified():
+            self._say("unsaved changes: :w before opening another note")
+            return False
+        return self._load(path)
+
+    def _cursor_offset(self):
+        insert = self._buffer.get_insert()
+        return self._buffer.get_iter_at_mark(insert).get_offset()
+
+    def _show_offset(self, offset):
+        self._buffer.place_cursor(self._buffer.get_iter_at_offset(offset))
+        self._view.scroll_to_mark(self._buffer.get_insert(), 0, True, 0, 0.2)
+
+    # --- saving and closing
+
+    def _save(self, force=False):
+        if not self._path.is_relative_to(TEST_NOTES):
+            self._say("not saved: this test only writes inside test-notes")
+            return False
+        try:
+            if not force and self._path.read_bytes() != self._on_disk:
+                self._say("not saved: the file changed on disk (:w! overwrites it)")
+                return False
+            start, end = self._buffer.get_bounds()
+            # True: include hidden characters. Leaving them out would lose text.
+            data = self._buffer.get_text(start, end, True).encode()
+            self._path.write_bytes(data)
+        except OSError as error:
+            self._say(f"not saved: {error.strerror}")
+            return False
+        self._on_disk = data
+        self._buffer.set_modified(False)
+        self._say("saved")
+        return True
+
+    def _quit(self, force=False):
+        if force:
+            self._buffer.set_modified(False)
+        # Later, because vim is still busy running this command.
+        GLib.idle_add(self.close)
+
+    def _on_close(self, _window):
+        if self._buffer.get_modified():
+            self._say("unsaved changes: :w to save, :q! to drop them")
+            return True
+        return False
+
+
+def _font_family(font_name):
+    return Pango.FontDescription.from_string(font_name).get_family() or "Monospace"
+
+
+def main():
+    path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_NOTE
+    if not path.is_file():
+        sys.exit(f"no such note: {path}")
+
+    # No app ID yet: net.flouda.Lull still needs a yes.
+    app = Adw.Application(flags=Gio.ApplicationFlags.NON_UNIQUE)
+
+    def activate(app):
+        provider = Gtk.CssProvider()
+        provider.load_from_string(CSS)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+        Window(app, path).present()
+
+    app.connect("activate", activate)
+    app.run([])
+
+
+main()
