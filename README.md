@@ -6,7 +6,7 @@ The name is the test: if something doesn't belong in an app called Lull, it
 doesn't go in.
 
 > [!NOTE]
-> Lull is young. It has no way to search a folder yet.
+> Lull is young. It can't search a whole folder or show images yet.
 
 ## What works
 
@@ -14,11 +14,16 @@ doesn't go in.
   on the cursor's line and on selected lines, which show the source.
 - **Vim keys:** including visual block mode, search as you type, and `:` commands.
 - **Your theme:** all colors come from your GTK theme.
-- **Links:** follow them to headings, other notes and the web, and come back.
+- **Links:** follow them to headings, other notes and the web, and come back. Lull
+  suggests notes and headings while you type one.
+- **Lists, checkboxes, quotes and callouts** such as `[!NOTE]`.
 - **Tables** with lined-up columns, and **code blocks** with syntax highlighting.
-- **Plain files:** notes stay ordinary `.md` files. Lull won't silently overwrite
-  a note that changed on disk.
+- **A side panel** with the open notes, and the files of the folder as text you can edit.
+  It stays hidden until you ask for it.
+- **Plain files:** notes stay ordinary `.md` files. Lull follows changes that other programs
+  make, and won't silently overwrite them.
 - **Sessions:** close Lull whenever you like. Open notes and unsaved text come back.
+- **Vaults:** every folder can be one, with its own session. `:vault` switches between them.
 
 ## Running it
 
@@ -74,7 +79,7 @@ The usual vim keys work. These are worth knowing:
 | `:new` | start an empty note. `:w name` names it |
 | `:vault folder` | go on in another folder, in the same window |
 | `:vault` | show which folder this is |
-| `:e name` | open a note, or start a new one, in the folder Lull was opened in |
+| `:e name` | open a note, or start a new one, in this vault |
 | `:e` | read this note from disk again |
 | `:e!` | the same, and drop unsaved changes |
 | `:q!` | quit and drop the unsaved changes in this note |
@@ -84,6 +89,7 @@ The usual vim keys work. These are worth knowing:
 | `:live` | how a note starts: source on the cursor's line only |
 | `:dim` | show all markdown syntax |
 | `:hide` | hide it again |
+| `:noh` | clear the search highlights, like `Esc` |
 | `:retab` | turn the tabs in a note into 4 spaces each |
 | `:width 100` | make lines about 100 characters long. Normal is 120 |
 
@@ -93,17 +99,18 @@ path means unsaved changes. Click the viewing mode to go to the next one.
 Click below the end of a note, or keep pressing `j`, to write there. Lull adds the
 empty lines in between once you start.
 
-Type `[text](` to get a list of the notes in the folder, open ones first. Typing on
-narrows it down, by name or by path. `Tab` and `Shift+Tab`, or the arrow keys, move through
-it. `Enter` puts the chosen one in, and `Esc` closes it. Eight are in sight at a time. The same
-keys, or the mouse wheel, scroll to the rest.
+Type `[text](` to get a list of the notes in this vault, open ones first. Typing on
+narrows it down, by name or by path. `Tab` and `Shift+Tab`, or the arrow keys, move
+through it. `Enter` puts the chosen one in, and `Esc` closes it. Eight are in sight at a
+time. The same keys, or the mouse wheel, scroll to the rest.
 
 A `#` lists headings: those of this note after `[text](#`, and those of another one after
 `[text](note.md#`. While notes are listed, `#` takes the chosen one and goes on with its
 headings, so `[](pla#` is enough.
 
-`:` lists the commands in the same way, paths after `:e` and `:w`, and folders after `:vault`. Before you type
-anything, `↓` or `Tab` goes into the list, and `↑` brings back earlier commands.
+`:` lists the commands in the same way, paths after `:e` and `:w`, and folders after
+`:vault`. Before you type anything, `↓` or `Tab` goes into the list, and `↑` brings back
+earlier commands.
 
 Search patterns are Python regular expressions, and case-sensitive. Start one with
 `(?i)` to ignore case.
@@ -125,13 +132,15 @@ stays on its line. `u` brings the old text back. With unsaved changes, your text
 the bottom line tells you: `:w!` overwrites the file, `:e!` takes its version. If the file
 is gone, `:w` creates it again.
 
-## Sessions
+## Vaults and sessions
 
-Every folder you open Lull in has its own session: its open notes with their cursors and
-viewing modes, unsaved text, notes without a name, `:width`, `:dim` and text sizes. The panel
-comes back too: open or closed, its width and tab, the open folders and the cursor in the
-Files tab. Lull stores all this a second after you stop typing, and when you close it. Undo
-history is not kept.
+The folder Lull is opened in is the vault. Each has its own session: its open notes with
+their cursors and viewing modes, unsaved text, notes without a name, `:width`, `:dim` and
+text sizes. The panel comes back too: open or closed, its width and tab, the open folders
+and the cursor in the Files tab.
+
+Lull stores all this a second after you stop typing, and when you close it. Undo history
+and the places `Ctrl+O` goes back to are not kept.
 
 If a file changed meanwhile, you get the new version. If you had unsaved text in it, you
 keep that and Lull says so: `:w!` overwrites the file, `:e!` takes its version.
@@ -200,7 +209,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 
 | File | Job |
 | --- | --- |
-| `main.py` | the command line, the window, which notes are open |
+| `main.py` | the command line, the window, which notes are open, and `:vault` |
 | `note.py` | an open note: its text, view and vim |
 | `session.py` | brings a folder's session back, and says when to store it |
 | `session_files.py` | how sessions look on disk |
@@ -246,7 +255,7 @@ python -m unittest tests/test_*.py
 
 ## Not planned
 
-Plugins, a graph view, ribbons, sync, or a maze of settings.
+Plugins, a graph view, ribbons, sync, a tab bar over the note, or a maze of settings.
 
 ## License
 

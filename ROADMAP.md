@@ -18,7 +18,7 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 
 - [x] Split `explorer.py`: the panel (width, edge, showing and hiding) apart from
   the file list. Each tab is then its own small piece.
-- [ ] Show clearly which tab is active, because `dd` means something else in each.
+- [x] Show clearly which tab is active, because `dd` means something else in each.
 - [x] Show the current note's path, relative to the vault, at the bottom middle. It is on
   the same row as the mode and the `:` line, and stays when the panel is closed. A long
   path loses its start, not the note's name. It makes room when a `:` line gets long.
@@ -26,8 +26,8 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
   click goes to the next one, and the keyboard stays in the note.
 - [x] Rename the normal viewing mode to live, and `:normal` to `:live`. Vim's mode at the
   bottom left says "normal" too.
-- [ ] A small dot for unsaved changes: after that path, and beside the note in the Files,
-  Open and History tabs. In the Files tab it has to be drawn, not typed, because the
+- [x] A small dot for unsaved changes: after that path, and beside the note in the Files
+  and Open tabs. In the Files tab it has to be drawn, not typed, because the
   text there is the file's name.
 - [x] Colors in the Files tab, instead of bold. Bold also makes the spaces before the
   name narrower, so it sits a bit too far left.
@@ -35,7 +35,7 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
   | Note | Color |
   | --- | --- |
   | the current one | the accent |
-  | other open ones, once there are buffers | normal text, as all files have now |
+  | other open ones | normal text |
   | closed ones | a dimmed gray that is still easy to read |
 
   Like all colors, they come from the theme and can be changed in `gtk.css`.
@@ -64,15 +64,14 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 
 ## 2. Buffers
 
-- [ ] Give each open note its own view, buffer, preview and vim, and show one at a
-  time. All of these are tied to a single buffer today.
-- [ ] Share yanked and deleted text between notes. Part of it is kept per vim now, so
-  a block cut in one note would not paste in another.
-- [ ] Undo, cursor and scroll position survive switching notes.
-- [ ] The Open tab, and `Ctrl+^` or `Ctrl+6`.
-- [ ] Show the other open notes in the Files tab with their own color, and the dot for
+- [x] Give each open note its own view, buffer, preview and vim, and show one at a
+  time.
+- [x] Share yanked and deleted text between notes, visual blocks too.
+- [x] Undo, cursor and scroll position survive switching notes.
+- [x] The Open tab, and `Ctrl+^` or `Ctrl+6`.
+- [x] Show the other open notes in the Files tab with their own color, and the dot for
   unsaved changes on each of them.
-- [ ] `:bd` closes a note. `:wa`, `:qa` and `:wqa` cover all open notes.
+- [x] `:bd` closes a note. `:wa`, `:qa` and `:wqa` cover all open notes.
 
 ## 3. Sessions
 
@@ -102,8 +101,8 @@ still asks about unsaved changes when it closes.
 
 ## 5. History and undo
 
-- [ ] The History tab: recently edited notes, also the closed ones. The session
-  remembers them.
+- [ ] The History tab: recently edited notes, also the closed ones, with the dot for
+  unsaved changes. The session remembers them.
 - [ ] Lull's own undo, as a tree. GTK can't save its undo steps, and it forgets what was
   undone after a new edit. So Lull records the edits itself, and `u` and `Ctrl+R` use
   that instead. One visit to insert mode is one step, as in vim.
