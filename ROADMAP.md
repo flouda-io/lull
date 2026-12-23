@@ -121,12 +121,12 @@ is for the edits in between.
 
 ### Versions
 
-- [ ] Every `:w` adds a version, unless nothing changed. The first one also keeps the file as
+- [x] Every `:w` adds a version, unless nothing changed. The first one also keeps the file as
   it was before. Each is stored whole and compressed, so that one damaged version can't
   break the others.
-- [ ] A change by another program becomes a version too.
-- [ ] At most 1,000 for each note, and the oldest go first. None go because of their age.
-- [ ] `:clear-history` for the open note, after a question.
+- [x] A change by another program becomes a version too.
+- [x] At most 1,000 for each note, and the oldest go first. None go because of their age.
+- [x] `:clear-history` for the open note, after a question.
 
 ### The History tab
 

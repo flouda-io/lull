@@ -60,9 +60,10 @@ class Versions:
             raise Damaged(str(aside)) from error
         return tree
 
-    def record(self, data, when=None, original=False):
+    def record(self, data, when=None, original=False, base=None):
         """The file has this content now, since when. Without a time, since just now.
-        original is for what it had before Lull changed it."""
+        original is for what it had before Lull changed it. base is the number of the
+        version it was made from, if that is not the current one."""
         with self._locked():
             tree = self.load()
             content = fingerprint(data)
@@ -79,7 +80,9 @@ class Versions:
             when = int(time.time() if when is None else when)
             self._folder.mkdir(exist_ok=True)
             write(self._file(number), gzip.compress(data, mtime=0))
-            version = Version(number, tree.current, when, content)
+            known = any(one.number == base for one in tree.versions)
+            parent = base if known else tree.current
+            version = Version(number, parent, when, content)
             tree, dropped = _shorten(Tree([*tree.versions, version], number))
             self._store(tree)
             for one in dropped:

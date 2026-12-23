@@ -70,6 +70,7 @@ The usual vim keys work. These are worth knowing:
 | `Ctrl+\` | open the panel with the open notes |
 | `Ctrl+/` | search all notes in the vault |
 | `Ctrl+Shift+R` | list the notes you edited last in this vault |
+| `Ctrl+Shift+H` | show the history of this note |
 | `Ctrl+H` `Ctrl+L` | go to the note, or to the open panel |
 | `Ctrl+=` `Ctrl+-` `Ctrl+0` | bigger, smaller or normal text, in the note or the panel |
 
@@ -175,13 +176,20 @@ second one closes, it asks about what it can't keep.
 
 Every `:w` keeps that version of the note, and the first one also keeps the file as it was
 before. A change by another program becomes a version too, once Lull notices it. Up to
-1,000 are kept for each note, and then the oldest go. If you go back to an
-earlier text, `:w` it and write something else after that, that becomes a branch.
+1,000 are kept for each note, and then the oldest go. What you write after going back to an
+earlier one becomes a branch.
 
 They also keep what you deleted from a note, such as a password. Only you can read them, and
 `:clear-history` deletes them.
 
-There is no way to look at them in Lull yet. Each is a compressed file, which `zcat` shows.
+`Ctrl+Shift+H` shows them as a tree in the panel, the latest one on top. While you move
+through it, the note shows each version, at the first difference. `Ctrl+H` brings your text
+back. `Enter` puts a version in the note, and `:w` then writes it to the file. `u` in the
+note takes that back.
+
+The version in the note has its own color, and the one in the file is normal text. If you
+had unsaved text, it waits at the top as "not written yet", also after closing Lull. `Enter`
+brings it back. The next `:w` drops it.
 
 ### Profiles
 
@@ -282,6 +290,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `session.py` | brings back a vault's session and unsaved text, and says when to store them |
 | `session_files.py` | how those look on disk |
 | `versions.py` | keeps every version of a note that was written |
+| `version_tree.py` | where the lines and dots of that tree go |
 | `profile.py` | where on disk they are |
 | `disk_watch.py` | notices when the files of open notes change |
 | `text_changes.py` | what differs between two versions of a text |
@@ -318,6 +327,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `open_notes.py` | the Open tab |
 | `recent.py` | the Recent tab |
 | `edited.py` | remembers which notes were edited |
+| `history_tab.py` | the History tab |
 | `search_tab.py` | the Search tab |
 | `vault_search.py` | searches all notes, in small steps |
 | `line_origins.py` | remembers which file each of its lines stands for |

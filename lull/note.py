@@ -37,6 +37,8 @@ class Note:
         self.path = None
         self.on_disk = None  # the fingerprint of the file as we last read or wrote it
         self.seen = None  # that of the file when we last looked at it
+        self.base = None  # the version this was made from, if not the current one
+        self.asides = []  # each an Aside, the latest one first
         self._on_modified = on_modified
         self._apart = False  # is the text not what the file has, whatever GTK says?
         self._filling = False  # is this text from a file, not from you?
@@ -86,7 +88,7 @@ class Note:
     @property
     def modified(self):
         # Undoing everything does not always lead back to what is on disk.
-        return self._apart or self.buffer.get_modified()
+        return self._apart or bool(self.asides) or self.buffer.get_modified()
 
     @property
     def blank(self):
@@ -111,6 +113,7 @@ class Note:
 
     def fill(self, text, data):
         """Show what was read from disk. This can't be undone."""
+        self.base, self.asides = None, []
         self._set_text(text)
         self.saved(data)
 
@@ -121,6 +124,11 @@ class Note:
         self.on_disk = on_disk
         self.set_apart()
 
+    def set_unwritten(self, base, asides):
+        """What is known about text that was not written yet."""
+        self.base, self.asides = base, list(asides)
+        self._on_modified(self)
+
     def set_apart(self):
         """The text is not on disk, though nothing was changed here."""
         self._apart = True
@@ -128,6 +136,24 @@ class Note:
 
     def take(self, text, data):
         """Show a new version of the file. Undo brings the old one back."""
+        self._change_to(text)
+        self.base = None
+        self.saved(data)
+
+    def put(self, text, base, asides):
+        """Show an earlier version, or text from asides, without writing it. Undo goes
+        back too."""
+        changes = self._change_to(text)
+        self.base, self.asides = base, asides
+        if fingerprint(text.encode()) == self.on_disk:
+            self._apart = False
+            self.buffer.set_modified(False)
+        self._on_modified(self)
+        if changes:
+            self.show_offset(changes[0][0])
+
+    def _change_to(self, text):
+        """Returns what was different."""
         changes = find_changes(self.text, text)
         cursor = moved(self.cursor_offset, changes)
         buffer = self.buffer
@@ -142,7 +168,7 @@ class Note:
         self._filling = False
         if not selecting:
             buffer.place_cursor(buffer.get_iter_at_offset(cursor))
-        self.saved(data)
+        return changes
 
     def saved(self, data):
         """The text is the same as the file now, which has this content."""

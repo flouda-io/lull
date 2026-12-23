@@ -57,6 +57,12 @@ class History(unittest.TestCase):
         self.record("c")
         self.assertEqual(self.shape(), ([(1, None), (2, 1), (3, 1)], 3))
 
+    def test_made_from_an_earlier_one(self):
+        self.record("a", "b", "c")
+        self.versions.record(b"d", base=1)
+        self.versions.record(b"e", base=99)  # there is no such version
+        self.assertEqual(self.shape()[0][3:], [(4, 1), (5, 4)])
+
     def test_the_oldest_go_first(self):
         with patch("lull.versions.MOST", 3):
             self.record("a", "b", "c", "d")

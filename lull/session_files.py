@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 from lull.edited import Edited
 from lull.files import read, write
+from lull.version_tree import Aside
 
 VERSION = 1  # of what vault.json looks like
 
@@ -70,6 +71,15 @@ class Stored(NamedTuple):
     edited: list[Edited] = ()  # the latest one first
 
 
+class Unsaved(NamedTuple):
+    """The unsaved text of a note with a name."""
+
+    text: str
+    on_disk: str | None  # the fingerprint of the file it was started from
+    base: int | None = None  # the version it was made from, if not the current one
+    asides: list[Aside] = ()
+
+
 class _Owned:
     """A place that belongs to one window, until close() or until this process ends,
     however it ends. Raises InUse or OSError if this window can't have it."""
@@ -103,25 +113,31 @@ class NoteFiles(_Owned):
         return _text_file(place).exists()
 
     def load(self):
-        """The unsaved text, and the fingerprint of the file it was started from. None
-        if there is no text. Raises OSError or UnicodeDecodeError."""
+        """The Unsaved, or None if there is no text. Raises OSError or
+        UnicodeDecodeError."""
         data = read(_text_file(self.place))
         if data is None:
             return None
+        text = data.decode()
         try:
-            on_disk = json.loads(read(self._about) or b"{}")["on_disk"]
-        except (ValueError, TypeError, KeyError):
-            on_disk = None  # then Lull says that the file changed, to be safe
-        self._last = data.decode(), on_disk
+            found = json.loads(read(self._about) or b"{}")
+            asides = [Aside(*one) for one in found.get("asides", ())]
+            self._last = Unsaved(text, found["on_disk"], found.get("base"), asides)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            # Then Lull says that the file changed, to be safe.
+            self._last = Unsaved(text, None, None, [])
         return self._last
 
-    def store(self, text, on_disk):
-        old_text, old_on_disk = self._last or (None, None)
+    def store(self, unsaved):
+        text, *about = unsaved
+        old_text, *old_about = self._last or (None,)
+        # The asides first. They may have the text that is about to be replaced.
+        if about != old_about:
+            data = dict(zip(("on_disk", "base", "asides"), about, strict=True))
+            write(self._about, json.dumps(data).encode())
         if text != old_text:
             write(_text_file(self.place), text.encode())
-        if not self._last or on_disk != old_on_disk:
-            write(self._about, json.dumps({"on_disk": on_disk}).encode())
-        self._last = text, on_disk
+        self._last = unsaved
 
     def clear(self):
         _text_file(self.place).unlink(missing_ok=True)
@@ -131,6 +147,8 @@ class NoteFiles(_Owned):
     def put_aside(self):
         """Make room for another text. Returns where the old one is now."""
         aside = self.place / f"unsaved-{time.time_ns()}.md"
+        if self._about.exists():
+            self._about.rename(aside.with_suffix(".json"))
         _text_file(self.place).rename(aside)
         self._last = None
         return aside

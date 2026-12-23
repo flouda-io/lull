@@ -41,7 +41,7 @@ class ListTab:
         self._current_tag = buffer.create_tag(None, foreground_rgba=colors["current"])
         self._closed_tag = buffer.create_tag(None, foreground_rgba=colors["closed"])
 
-        self.view = view = ListView(buffer=buffer)
+        self.view = view = self._new_view(buffer)
         view.set_wrap_mode(Gtk.WrapMode.NONE)
         view.set_pixels_above_lines(6)
         view.set_left_margin(MARGIN)
@@ -67,8 +67,14 @@ class ListTab:
         self.widget = Gtk.Overlay(child=scroller)
         self.widget.add_overlay(self._question)
 
-    def _read_only_vim(self, looks, suggestion_list, follow, refusal):
-        """For a list that is not edited. window has start_note, save_all, close_panel,
+    def _new_view(self, buffer):
+        return ListView(buffer=buffer)
+
+    def _read_only_vim(
+        self, looks, suggestion_list, follow, refusal, commands=(), suggested=()
+    ):
+        """For a list that is not edited. commands and suggested are for more than what
+        all of them have. window has start_note, save_all, close_panel,
         quit and quit_anyway for this."""
         window = self._window
         return Vim(
@@ -82,6 +88,7 @@ class ListTab:
                 "xa": lambda _: window.save_all() and window.quit(),
                 "qa": lambda _: window.quit(),
                 "qa!": lambda _: window.quit_anyway(),
+                **dict(commands),
             },
             window.show_status,
             set_raw_anchor=lambda _mark: None,
@@ -92,7 +99,7 @@ class ListTab:
             refuse=lambda: window.say(refusal),
             forward=lambda: False,
             suggestion_list=suggestion_list,
-            complete=lambda typed: best(COMMANDS, typed, anywhere=False),
+            complete=lambda typed: best((*suggested, *COMMANDS), typed, anywhere=False),
             mappings={"\\": window.close_panel},
         )
 

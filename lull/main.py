@@ -24,6 +24,7 @@ from lull.edited import EditedNotes
 from lull.explorer import Explorer
 from lull.files import fingerprint, note_path, read, short, write
 from lull.history import History, Place
+from lull.history_tab import HistoryTab
 from lull.links import LinkSuggestions, linked_path
 from lull.note import Note
 from lull.note_view import MARGIN
@@ -35,7 +36,8 @@ from lull.search_tab import SearchTab
 from lull.session import Session
 from lull.session_files import StoredPanel
 from lull.suggestions import SuggestionList
-from lull.versions import Damaged, Versions
+from lull.text_changes import find_changes
+from lull.versions import EMPTY, Damaged, Versions
 from lull.vim_memory import VimMemory
 from lull.zoom import KEYS as ZOOM_KEYS
 from lull.zoom import Zoom
@@ -75,6 +77,7 @@ class Window(Adw.ApplicationWindow):
         self.set_default_size(900, 900)
         self.folder = folder  # the vault, and where names typed after :e and :w start
         self.note = None  # the one in sight
+        self._peek = None  # shows other versions of it, see peek()
         self.open_notes = []  # the one used last comes first
         self.edited = EditedNotes()
         self._history = History()
@@ -111,12 +114,14 @@ class Window(Adw.ApplicationWindow):
         self._files = Explorer(self, folder, looks, command_list)
         self._open_tab = OpenNotes(self, looks, command_list)
         self._recent_tab = Recent(self, looks, command_list)
+        self._history_tab = HistoryTab(self, looks, command_list)
         self.memory = VimMemory(lambda: self._session.touch())  # for all notes
         self._search_tab = SearchTab(self, looks, command_list, self.memory)
         self._panel.add(self._files)
         self._panel.add(self._open_tab)
         self._panel.add(self._search_tab)
         self._panel.add(self._recent_tab)
+        self._panel.add(self._history_tab)
         note_area.add_overlay(self._panel.widget)
         # Opening a folder or searching changes the text of the list.
         for tab in (self._files, self._search_tab):
@@ -183,8 +188,10 @@ class Window(Adw.ApplicationWindow):
             return True
         if not self._active.ready:
             return False
-        if keyval == Gdk.KEY_h:
-            self.note.view.grab_focus()
+        if shift and keyval in (Gdk.KEY_H, Gdk.KEY_h):
+            self._panel.show(self._history_tab)
+        elif keyval == Gdk.KEY_h:
+            self._focus_note()
         elif keyval == Gdk.KEY_l:
             if self._panel.visible:
                 self._panel.show()
@@ -216,7 +223,8 @@ class Window(Adw.ApplicationWindow):
     def _set_widths(self):
         # The column grows with the text, so lines keep about the same words.
         letters = self.line_length * LETTER_WIDTH * self._zoom.factor
-        for note in self.open_notes:
+        shown = [*self.open_notes, self._peek] if self._peek else self.open_notes
+        for note in shown:
             note.set_width(round(letters) + 2 * MARGIN)
         self._session.touch()
 
@@ -271,12 +279,18 @@ class Window(Adw.ApplicationWindow):
         if note is self.note:
             self._bottom_line.show_unsaved(note.modified)
         self._panel.tab.view.queue_draw()  # it has dots too
+        self._follow_history()
         self._session.touch()
 
     def _on_edited(self, note):
         if self.edited.add(note):
             self._panel.refresh()
+        self._follow_history()
         self._session.touch()
+
+    def _follow_history(self):
+        if self._panel.visible and self._panel.tab is self._history_tab:
+            self._history_tab.refresh_soon()
 
     def forget_edited(self, entries):
         """Take them off the Recent tab, until they are edited again."""
@@ -312,12 +326,18 @@ class Window(Adw.ApplicationWindow):
 
     def _on_focus(self, *_):
         self.note.view.queue_draw()  # only the active side shows its current line
+        tab = self._history_tab
+        tab.set_in_use(self._in_panel and self._panel.tab is tab)
         self._panel.tab.view.queue_draw()
         self.show_status()
         self._session.touch()  # the panel may have opened or closed
 
-    def close_panel(self):
+    def _focus_note(self):
+        self.peek(None)  # or the keyboard would go to something that is not in sight
         self.note.view.grab_focus()
+
+    def close_panel(self):
+        self._focus_note()
         self._panel.hide()
 
     @property
@@ -335,7 +355,7 @@ class Window(Adw.ApplicationWindow):
         self._panel.choose(state.tab)
         if state.visible:
             self._panel.show()
-            self.note.view.grab_focus()
+            self._focus_note()
 
     def files_moved(self, changes):
         """Keep up with notes that got another name or place. Returns what went wrong,
@@ -417,10 +437,16 @@ class Window(Adw.ApplicationWindow):
         return self.note.path
 
     def new_note(self):
+        note = self._make_note(self._on_modified, self._on_edited)
+        self.open_notes.append(note)
+        self._set_widths()
+        return note
+
+    def _make_note(self, on_modified, on_edited):
         note = Note(
             self._looks,
-            self._on_modified,
-            self._on_edited,
+            on_modified,
+            on_edited,
             self._overlay,
             self._link_list,
             self._links,
@@ -429,10 +455,51 @@ class Window(Adw.ApplicationWindow):
         self._zoom.add(note.view)
         if not self._hide_marks:
             note.preview.set_hide_marks(False)
-        self.open_notes.append(note)
         self._stack.add_child(note.widget)
-        self._set_widths()
         return note
+
+    def peek(self, text):
+        """Show an earlier version in the place of the note, which stays as it is. None
+        shows the note again."""
+        note = self.note
+        if text is None:
+            self._stack.set_visible_child(note.widget)
+            return
+        if not self._peek:
+            self._peek = self._make_note(lambda _: None, lambda _: None)
+            self._peek.view.set_focusable(False)  # it is only there to look at
+            self._set_widths()
+        peek = self._peek
+        mode = "source" if note.preview.mode == "source" else "read-only"
+        if peek.preview.mode != mode:
+            peek.set_mode(mode)
+        if peek.preview.hide_marks != self._hide_marks:
+            peek.preview.set_hide_marks(self._hide_marks)
+        peek.fill(text, None)
+        self._stack.set_visible_child(peek.widget)
+        changes = find_changes(note.text, text)
+        peek.show_offset(changes[0][0] if changes else note.cursor_offset)
+
+    def note_history(self):
+        """The Versions of the note in sight, and their Tree."""
+        path = self.note.path
+        if not path:
+            return None, EMPTY
+        versions = Versions(self._profile.note(path))
+        try:
+            tree = versions.load()
+            data = read(path) if tree.versions else None
+            contents = {one.number: one.content for one in tree.versions}
+            if data is not None and fingerprint(data) != contents[tree.current]:
+                # Another program changed it while it was not open here.
+                self.keep_version(path, data, path.stat().st_mtime)
+                tree = versions.load()
+            return versions, tree
+        except Damaged as aside:
+            self.say(f"the history was damaged, and is now in {aside}")
+        except OSError as error:
+            self.say(f"can't read the history: {error.strerror}")
+        return versions, EMPTY
 
     def find_note(self, path):
         """The open note with this path. A link to its file is a note of its own."""
@@ -490,7 +557,7 @@ class Window(Adw.ApplicationWindow):
         if self.note is came_from:
             self.note.leave()  # visual mode
             self._remember(here)
-        self.note.view.grab_focus()
+        self._focus_note()
         matches = self.note.vim.show_matches()
         if not matches:
             self.say("this is not in the note any more")
@@ -552,7 +619,7 @@ class Window(Adw.ApplicationWindow):
             self.edit(name)
         elif not self.note.blank:
             self.go_to_note(self.new_note())
-        self.note.view.grab_focus()  # to write there, also when this is from the panel
+        self._focus_note()  # to write there, also when this is from the panel
 
     def edit(self, name="", force=False):
         """:e opens a note by name. Without one, it reads this note again."""
@@ -714,7 +781,8 @@ class Window(Adw.ApplicationWindow):
             self.say(f"not saved: {error.strerror}")
             return False
         if there != data:
-            history = self.keep_version(path, data) or history
+            base = note.base if note.path in (None, path) else None
+            history = self.keep_version(path, data, base=base) or history
         history = history and f", but {history}"
         if note.path not in (None, path):
             self._panel.refresh()
@@ -728,21 +796,22 @@ class Window(Adw.ApplicationWindow):
             self._history.rename(note)
         if named or note.modified:
             self.edited.add(note)  # maybe it was changed in an earlier session
+        note.base, note.asides = None, []
         note.saved(data)
         self._show_path()
         self._panel.refresh()
         self.say((f"saved: {path.name}" if name else "saved") + history)
         return True
 
-    def keep_version(self, path, data, when=None, original=False):
+    def keep_version(self, path, data, when=None, original=False, base=None):
         """For the history of a note, see Versions.record(). Returns what went wrong, or
         "". That is no reason not to save the note."""
         versions = Versions(self._profile.note(path))
         try:
             try:
-                versions.record(data, when, original)
+                versions.record(data, when, original, base)
             except Damaged as aside:
-                versions.record(data, when, original)
+                versions.record(data, when, original, base)
                 return f"its history was damaged, and is now in {aside}"
         except OSError as error:
             return f"this version is not in its history, {error.strerror}"
@@ -759,6 +828,10 @@ class Window(Adw.ApplicationWindow):
             count = len(versions.load().versions)
             if sure:
                 versions.clear()
+                # The numbers start again, so these would mean other versions.
+                note = self.note
+                asides = [aside._replace(base=None) for aside in note.asides]
+                note.set_unwritten(None, asides)
         except Damaged as aside:
             self.say(
                 f"it was damaged, and is now in {aside} (:clear-history! deletes it)"
@@ -825,7 +898,7 @@ class Window(Adw.ApplicationWindow):
         if notes:
             if self.note not in notes:
                 self.go_to_note(notes[0])
-            self.note.view.grab_focus()
+            self._focus_note()
             drop = (":bd!", ":bd! in each") if switching else (":q!", ":qa!")
             save = ":w to save" if self.note.path else ":w name to save"
             if len(notes) > 1:

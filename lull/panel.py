@@ -4,7 +4,7 @@
 It lies over the right side of the note, so that the text never moves for it.
 """
 
-from gi.repository import Graphene, Gtk
+from gi.repository import Graphene, Gtk, Pango
 
 from lull.note_view import MARGIN
 from lull.zoom import Zoom
@@ -26,10 +26,13 @@ class Panel:
         self._tabs = []
         self._labels = []  # the names of the tabs, in a row at the top
         self._stack = Gtk.Stack(vexpand=True)
-        self._names = Gtk.Box(spacing=18, margin_start=MARGIN, margin_end=MARGIN)
+        self._names = Gtk.Box(spacing=12, margin_start=MARGIN, margin_end=MARGIN)
         self.zoom.add(self._names)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        content.append(self._names)
+        # In there, the names give way when the panel gets too narrow for them.
+        names = Gtk.ScrolledWindow(child=self._names)
+        names.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
+        content.append(names)
         content.append(self._stack)
         content.add_css_class("view")
         self.widget = Gtk.Overlay(
@@ -53,7 +56,7 @@ class Panel:
         self._tabs.append(tab)
         self._stack.add_child(tab.widget)
         self.zoom.add(tab.view)
-        label = Gtk.Label(label=tab.name)
+        label = Gtk.Label(label=tab.name, ellipsize=Pango.EllipsizeMode.END)
         label.set_cursor_from_name("pointer")
         click = Gtk.GestureClick()
         click.connect("pressed", lambda *_: self.show(tab))

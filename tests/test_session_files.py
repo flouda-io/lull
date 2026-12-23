@@ -19,8 +19,10 @@ from lull.session_files import (
     StoredPanel,
     StoredSearch,
     StoredTyped,
+    Unsaved,
     VaultFiles,
 )
+from lull.version_tree import Aside
 
 NAMED = "11111111-1111-4111-8111-111111111111"
 NAMELESS = "22222222-2222-4222-8222-222222222222"
@@ -146,12 +148,12 @@ class UnsavedTexts(unittest.TestCase):
         self.assertFalse(NoteFiles.has_text(self.place))
         files = self.open()
         self.assertIsNone(files.load())
-        files.store("häl\r\nlo", "abc")
-        files.store("", "abc")
-        files.store("häl\r\nlo\n", "def")
+        files.store(Unsaved("häl\r\nlo", "abc"))
+        files.store(Unsaved("", "abc"))
+        files.store(Unsaved("häl\r\nlo\n", "def"))
         files.close()
         self.assertTrue(NoteFiles.has_text(self.place))
-        self.assertEqual(self.open().load(), ("häl\r\nlo\n", "def"))
+        self.assertEqual(self.open().load()[:2], ("häl\r\nlo\n", "def"))
 
     def test_only_one_window_has_it(self):
         self.open()
@@ -160,24 +162,31 @@ class UnsavedTexts(unittest.TestCase):
 
     def test_clear(self):
         files = self.open()
-        files.store("text", None)
+        files.store(Unsaved("text", None))
         files.clear()
         self.assertFalse(NoteFiles.has_text(self.place))
-        files.store("text", None)  # the same text again
-        self.assertEqual(files.load(), ("text", None))
+        files.store(Unsaved("text", None))  # the same text again
+        self.assertEqual(files.load()[:2], ("text", None))
 
     def test_put_aside(self):
         files = self.open()
-        files.store("theirs", "abc")
+        files.store(Unsaved("theirs", "abc"))
         aside = files.put_aside()
-        files.store("mine", "abc")
+        files.store(Unsaved("mine", "abc"))
         self.assertEqual((aside.read_text(), files.load()[0]), ("theirs", "mine"))
+
+    def test_text_from_other_versions(self):
+        unsaved = Unsaved("two", "abc", 2, [Aside("mine", 3), Aside("ö", None)])
+        files = self.open()
+        files.store(unsaved)
+        files.close()
+        self.assertEqual(self.open().load(), unsaved)
 
     def test_broken_details(self):
         files = self.open()
-        files.store("text", "abc")
+        files.store(Unsaved("text", "abc"))
         (self.place / "unsaved.json").write_text("[1")
-        self.assertEqual(files.load(), ("text", None))
+        self.assertEqual(files.load()[:2], ("text", None))
 
 
 if __name__ == "__main__":

@@ -3,7 +3,6 @@
 work, and brings them back."""
 
 import time
-from typing import NamedTuple
 
 from gi.repository import GLib
 
@@ -15,19 +14,12 @@ from lull.session_files import (
     Stored,
     StoredNote,
     StoredTyped,
+    Unsaved,
     VaultFiles,
 )
 
 SOON = 1  # seconds after the last change
 LATEST = 10  # seconds after the first one, for who never stops typing
-
-
-class _Unsaved(NamedTuple):
-    """What an earlier window left of a note."""
-
-    text: str | None = None
-    on_disk: str | None = None
-    problem: str = ""
 
 
 class Session:
@@ -132,7 +124,8 @@ class Session:
         """Open a note that isn't open yet, with its unsaved text if there is any.
         start one that doesn't exist. Returns the note, or None if that fails, and what
         is wrong, or ""."""
-        text, on_disk, problem = self._find_unsaved(path)
+        unsaved, problem = self._find_unsaved(path)
+        text, on_disk = unsaved[:2] if unsaved else (None, None)
         data = None
         try:
             data = read(path)
@@ -155,7 +148,10 @@ class Session:
         note.path = path
         if saved:
             note.fill(text, data)
+            if unsaved:
+                note.set_unwritten(unsaved.base, unsaved.asides)
             return note, problem
+        note.set_unwritten(unsaved.base, unsaved.asides)
         if data is None and not problem:
             note.fill_unsaved(text, None)
             if on_disk:
@@ -168,26 +164,27 @@ class Session:
         return note, problem
 
     def _find_unsaved(self, path):
+        """What an earlier window left of a note, or None, and what is wrong, or ""."""
         place = self._profile.note(path)
         files = None
         try:
             if path in self._notes:
                 self._clear(path)  # it was closed a moment ago, without its changes
             if not NoteFiles.has_text(place):
-                return _Unsaved()
+                return None, ""
             files = NoteFiles(place)
             found = files.load()
         except InUse:
-            return _Unsaved(problem="has unsaved changes in another window")
+            return None, "has unsaved changes in another window"
         except (OSError, UnicodeDecodeError):
             if files:
                 files.close()
-            return _Unsaved(problem=f"its unsaved text can't be read from {place}")
+            return None, f"its unsaved text can't be read from {place}"
         if not found:  # another window was quicker
             files.close()
-            return _Unsaved()
+            return None, ""
         self._notes[path] = files
-        return _Unsaved(*found)
+        return found, ""
 
     # --- storing it
 
@@ -266,7 +263,7 @@ class Session:
                 files.close()  # and don't write over it
                 raise
             self._notes[note.path] = files
-        files.store(note.text, note.on_disk)
+        files.store(Unsaved(note.text, note.on_disk, note.base, list(note.asides)))
         self._told.discard(note.id)
         return True
 
@@ -274,7 +271,7 @@ class Session:
         """Another window may have left other changes since this note was opened."""
         try:
             found = files.load()
-            other = found is not None and found[0] != note.text
+            other = found is not None and found.text != note.text
         except UnicodeDecodeError:
             other = True
         if other:
