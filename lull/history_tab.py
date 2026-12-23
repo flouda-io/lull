@@ -181,9 +181,9 @@ class HistoryTab(ListTab):
         if row.aside:
             return row.aside.text
         try:
-            return self._versions.data(row.version).decode()
-        except (OSError, UnicodeDecodeError) as error:
-            why = getattr(error, "strerror", None) or "it is not text"
+            return self._versions.text(row.version)
+        except OSError as error:
+            why = error.strerror
             self._window.say(f"can't show version {row.version.number}: {why}")
             return None
 

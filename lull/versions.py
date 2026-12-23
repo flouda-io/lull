@@ -98,6 +98,13 @@ class Versions:
             raise OSError(0, "this version is damaged")
         return data
 
+    def text(self, version):
+        """What data() returns, as text. Raises OSError if it is not text."""
+        try:
+            return self.data(version).decode()
+        except UnicodeDecodeError as error:
+            raise OSError(0, "it is not text") from error
+
     def clear(self):
         """Delete all of them, and damaged ones that were put aside."""
         with self._locked():

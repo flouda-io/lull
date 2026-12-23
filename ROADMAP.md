@@ -130,12 +130,12 @@ is for the edits in between.
 
 ### The History tab
 
-- [ ] A tree with thin lines, and the number and age of each version. The current one stands
+- [x] A tree with thin lines, and the number and age of each version. The current one stands
   out.
-- [ ] Moving through it shows the note as it was in that version. `Enter` takes it, and
+- [x] Moving through it shows the note as it was in that version. `Enter` takes it, and
   leaving the tab brings the text back.
-- [ ] Text that was not written yet is kept aside, at the top, until the next `:w`.
-- [ ] When `u` has no edits left, it goes to the version before. `Ctrl+R` goes the other way,
+- [x] Text that was not written yet is kept aside, at the top, until the next `:w`.
+- [x] When `u` has no edits left, it goes to the version before. `Ctrl+R` goes the other way,
   along the latest branch.
 
 ## Any time

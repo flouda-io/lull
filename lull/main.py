@@ -37,6 +37,7 @@ from lull.session import Session
 from lull.session_files import StoredPanel
 from lull.suggestions import SuggestionList
 from lull.text_changes import find_changes
+from lull.undo import Undo
 from lull.versions import EMPTY, Damaged, Versions
 from lull.vim_memory import VimMemory
 from lull.zoom import KEYS as ZOOM_KEYS
@@ -81,6 +82,7 @@ class Window(Adw.ApplicationWindow):
         self.open_notes = []  # the one used last comes first
         self.edited = EditedNotes()
         self._history = History()
+        self._undo = Undo(self)
         self._profile = profile
         self._session = Session(self, profile)
         self._disk = DiskWatch(self)
@@ -138,6 +140,8 @@ class Window(Adw.ApplicationWindow):
             "complete": lambda typed: complete(typed, self.folder, profile.vaults),
             "mappings": {"\\": self._panel.show},
             "memory": self.memory,
+            "older": self._undo.older,
+            "newer": self._undo.newer,
         }
 
         self._normal_settings = self.settings
@@ -438,6 +442,7 @@ class Window(Adw.ApplicationWindow):
 
     def new_note(self):
         note = self._make_note(self._on_modified, self._on_edited)
+        self._undo.watch(note)
         self.open_notes.append(note)
         self._set_widths()
         return note

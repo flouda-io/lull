@@ -46,6 +46,7 @@ class Vim:
     They return False when there is nothing to do.
     suggestion_list shows what complete(typed) returns for a ":" line.
     mappings are more keys for normal mode: a character to a function.
+    older and newer are for u and Ctrl+R when there is no edit left to undo or redo.
     before_search can add text before it is searched, see Search.
     memory is what several of these share, so that text cut in one pastes in another.
     reveal(True) must show all hidden text until reveal(False).
@@ -69,6 +70,8 @@ class Vim:
         mappings,
         before_search=None,
         memory=None,
+        older=None,
+        newer=None,
     ):
         self._view = view
         self._commands = commands
@@ -77,6 +80,8 @@ class Vim:
         self._back = back
         self._forward = forward
         self._mappings = mappings
+        self._older = older
+        self._newer = newer
         self._reveal = reveal
         self._refuse = refuse
         # Yanks go to the clipboard, deleted text stays here. p pastes the newest.
@@ -195,6 +200,7 @@ class Vim:
             return used
         if self._pending:
             return False
+        buffer = self._view.get_buffer()
         if ctrl:
             if char == "v":
                 self._block.start()
@@ -202,10 +208,16 @@ class Vim:
                 return True
             if char == "i":
                 return self._forward()
+            if char == "r" and self._newer and not buffer.get_can_redo():
+                self._newer()
+                return True
             return char == "o" and self._back()
         if keyval == Gdk.KEY_Tab:  # the same as Ctrl+I, as in a terminal
             if not self._forward():
                 self._send_key(Gdk.KEY_i, ctrl=True)
+            return True
+        if char == "u" and self._older and not buffer.get_can_undo():
+            self._older()
             return True
         if char in self._mappings:
             self._mappings[char]()

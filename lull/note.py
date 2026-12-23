@@ -39,6 +39,7 @@ class Note:
         self.seen = None  # that of the file when we last looked at it
         self.base = None  # the version this was made from, if not the current one
         self.asides = []  # each an Aside, the latest one first
+        self.furthest = None  # an Aside with all edits, while some are undone
         self._on_modified = on_modified
         self._apart = False  # is the text not what the file has, whatever GTK says?
         self._filling = False  # is this text from a file, not from you?
@@ -140,10 +141,15 @@ class Note:
         self.base = None
         self.saved(data)
 
-    def put(self, text, base, asides):
+    def put(self, text, base, asides, undoable=True):
         """Show an earlier version, or text from asides, without writing it. Undo goes
-        back too."""
+        back too, or else it starts anew here."""
+        if not undoable:
+            self.buffer.begin_irreversible_action()
         changes = self._change_to(text)
+        if not undoable:
+            self.buffer.end_irreversible_action()
+            self._apart = True  # GTK only counts what can be undone
         self.base, self.asides = base, asides
         if fingerprint(text.encode()) == self.on_disk:
             self._apart = False

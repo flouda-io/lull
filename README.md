@@ -153,8 +153,8 @@ text sizes. The panel comes back too: open or closed, its width and tab, the ope
 and the cursor in the Files tab, and the last search. So do the notes you edited last, and
 the earlier commands and searches that `↑` goes through.
 
-Lull stores all this a second after you stop typing, and when you close it. Undo history
-and the places `Ctrl+O` goes back to are not kept.
+Lull stores all this a second after you stop typing, and when you close it. Single
+undo steps and the places `Ctrl+O` goes back to are not kept, but every version is.
 
 If a file changed meanwhile, you get the new version. If you had unsaved text in it, you
 keep that and Lull says so: `:w!` overwrites the file, `:e!` takes its version.
@@ -186,6 +186,11 @@ They also keep what you deleted from a note, such as a password. Only you can re
 through it, the note shows each version, at the first difference. `Ctrl+H` brings your text
 back. `Enter` puts a version in the note, and `:w` then writes it to the file. `u` in the
 note takes that back.
+
+Without the panel, `u` first undoes single edits, and then goes on to the version before,
+and the one before that. `Ctrl+R` goes the other way, along the latest branch. This also
+works after closing Lull. Edits that `u` went past come back as one step, and until then
+they wait in the History tab too.
 
 The version in the note has its own color, and the one in the file is normal text. If you
 had unsaved text, it waits at the top as "not written yet", also after closing Lull. `Enter`
