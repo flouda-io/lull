@@ -365,6 +365,9 @@ class _CurrentLine:
     def lay_out_tables(self):
         pass
 
+    def lay_out_images(self):
+        pass
+
 
 def _line_end(start):
     end = start.copy()

@@ -260,15 +260,19 @@ class NoteView(GtkSource.View):
             # GTK can do this too, but leaves out empty lines.
             block = _rect(left, top, MARGIN + width - left, height)
             snapshot.append_color(faded(text, 0.06), block)
+        for depth, color in enumerate(found.quotes):
+            bar = _rect(MARGIN + depth * QUOTE_INDENT, top, BAR_WIDTH, height)
+            snapshot.append_color(faded(self.colors[color], 0.6), bar)
+        if found.image:
+            # What follows is only about the text below it.
+            self._draw_image(snapshot, found.image, left, top)
+            top, height = top + found.image.room, height - found.image.room
         # Halfway into the space above, so the text sits in the middle.
         space = ROW_LINE if found.row_line else self.get_pixels_above_lines() / 2
         if found.current and self.is_focus() and not self.rows_past_end:
             self._draw_highlight(snapshot, top + space, height)
         if not found.cells:
             self._draw_highlights(snapshot, start, top, height, space)
-        for depth, color in enumerate(found.quotes):
-            bar = _rect(MARGIN + depth * QUOTE_INDENT, top, BAR_WIDTH, height)
-            snapshot.append_color(faded(self.colors[color], 0.6), bar)
         if found.row_line:
             room = min(found.table_width, MARGIN + width - left)
             snapshot.append_color(
@@ -293,6 +297,17 @@ class NoteView(GtkSource.View):
         if found.number:
             number, offset = found.number
             self._draw_number(snapshot, number, self._place(offset))
+
+    def _draw_image(self, snapshot, image, left, top):
+        box = _rect(
+            left, top + self.get_pixels_above_lines(), image.width, image.height
+        )
+        texture = image.picture.texture
+        if texture:
+            smooth = Gsk.ScalingFilter.TRILINEAR
+            snapshot.append_scaled_texture(texture, smooth, box)
+        else:
+            snapshot.append_color(faded(self.colors["text"], 0.05), box)
 
     def _draw_cells(self, snapshot, cells, start, left, top):
         """A table row that is not shown as text, with its highlights."""
@@ -368,6 +383,8 @@ class NoteView(GtkSource.View):
             GLib.idle_add(self._run_once, self.preview.lay_out)
         if size[0] != self._measured_size[0] or font != self._font:
             GLib.idle_add(self._run_once, self.preview.lay_out_tables)
+        if size != self._measured_size:
+            GLib.idle_add(self._run_once, self.preview.lay_out_images)
         if size[1] != self._measured_size[1] or font != self._font:
             GLib.idle_add(self._run_once, self._make_room_below)
         self._font, self._measured_size = font, size

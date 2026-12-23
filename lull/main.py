@@ -278,6 +278,7 @@ class Window(Adw.ApplicationWindow):
             path = path.relative_to(self.folder)
         self._bottom_line.show_path(str(path or "new note"))
         self._disk.follow_notes()  # every change of notes or names comes by here
+        self.note.preview.check_images()
 
     def _on_modified(self, note):
         if note is self.note:
@@ -327,6 +328,7 @@ class Window(Adw.ApplicationWindow):
     def _on_active(self, *_):
         if self.is_active():
             self._disk.check()  # in case watching the files missed something
+            self.note.preview.check_images()
 
     def _on_focus(self, *_):
         self.note.view.queue_draw()  # only the active side shows its current line
@@ -480,6 +482,8 @@ class Window(Adw.ApplicationWindow):
             peek.set_mode(mode)
         if peek.preview.hide_marks != self._hide_marks:
             peek.preview.set_hide_marks(self._hide_marks)
+        peek.path = note.path  # for its images
+        peek.preview.check_images()
         peek.fill(text, None)
         self._stack.set_visible_child(peek.widget)
         changes = find_changes(note.text, text)

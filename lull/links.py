@@ -56,6 +56,13 @@ class LinkSuggestions:
             Source(TO_NOTE, REST_OF_NOTE, ")", notes, goes_on="#"),
         ]
 
+    def image_path(self, note, target):
+        """The file that an image's address means, or None if it is on the web."""
+        if re.match(r"[a-z][a-z0-9+.-]*:", target, re.IGNORECASE):
+            return None
+        folder = note.path.parent if note.path else self._window.folder
+        return folder / unquote(target)
+
     def _notes(self, note):
         """Every other note: open ones first, then those in the same folder."""
         window = self._window

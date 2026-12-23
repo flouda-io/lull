@@ -13,8 +13,9 @@ from typing import NamedTuple
 from gi.repository import Gdk, GLib, Pango
 
 from lull.colors import faded
+from lull.images import ImageLayout, Placed
 from lull.list_layout import ListLayout
-from lull.markdown_spans import CALLOUTS, DEEPEST_QUOTE, parse
+from lull.markdown_spans import CALLOUTS, DEEPEST_QUOTE, Span, parse
 from lull.note_view import MARGIN, QUOTE_INDENT
 from lull.table_layout import TableLayout
 
@@ -45,11 +46,14 @@ class Decorations(NamedTuple):
     table_width: float | None = None
     row_line: bool = False  # a line between this table row and the one above
     cells: tuple = ()  # the Cells of a table row that is not shown as text
+    image: Placed | None = None  # above the text of the line
     code: bool = False  # part of a code block, also if the line is empty
 
 
 class LivePreview:
-    def __init__(self, view, colors, monospace, highlight):
+    """find_image(target) says which file the address of an image means, or None."""
+
+    def __init__(self, view, colors, monospace, highlight, find_image):
         self._view = view
         self._highlight = highlight
         self._buffer = buffer = view.get_buffer()
@@ -108,6 +112,7 @@ class LivePreview:
 
         self._lists = ListLayout(view)
         self._tables = TableLayout(view, monospace, styles)
+        self._images = ImageLayout(view, find_image, self.lay_out_images)
 
         self._lines = []
         self._starts = [0]  # character offset where each line starts
@@ -338,6 +343,7 @@ class LivePreview:
             self._buffer.remove_tag(tag, start, end)
         self._lists.clear(start, end)
         self._tables.clear(start, end)
+        self._images.clear(start, end)
         if self.mode == "source":
             return
         for line in range(first, last + 1):
@@ -350,6 +356,11 @@ class LivePreview:
                     loose = kind == "pipe" and not self._tables.fits(self._lines, line)
                     kind = raw_kind if raw or loose else SIGNS[kind]
                 self._apply(kind, line, span)
+            if not raw and self._images.place(found):
+                # One letter stays, but can't be seen. It gives the line its height.
+                first, end = found.image.start, found.image.end
+                self._apply("clear", line, Span("clear", first, first + 1))
+                self._apply("hidden", line, Span("hidden", first + 1, end))
             self._lay_out(line)
 
     def _lay_out(self, line):
@@ -360,12 +371,15 @@ class LivePreview:
             self._lists.apply(found, start)
         if found.table:
             self._tables.apply(self._lines, line, start, self._shown_raw(line))
+        if found.image:
+            self._images.apply(found, start)
 
     def lay_out(self):
         """Measure everything again. The view calls this when the font changes."""
         self.flush()
         self._lists.forget()
         self._tables.forget()
+        self._images.forget()
         for line in range(len(self._lines)):
             self._lay_out(line)
 
@@ -377,8 +391,23 @@ class LivePreview:
             if found.table:
                 self._paint(line, line)
 
+    def lay_out_images(self):
+        """Fit images to the view's new size, or show other files."""
+        self.flush()
+        for line, found in enumerate(self._lines):
+            if found.image:
+                self._paint(line, line)
+        self._view.measure_again()
+
+    def check_images(self):
+        """Their files, or the place of the note, may have changed."""
+        if self._images.check():
+            self.lay_out_images()
+
     def _paint_marks(self, line):
-        if any(span.kind in SIGNS for span in self._lines[line].spans):
+        if self._lines[line].image or any(
+            span.kind in SIGNS for span in self._lines[line].spans
+        ):
             self._paint(line, line)
 
     def _shown_raw(self, line):
@@ -454,6 +483,7 @@ class LivePreview:
             table_width,
             row_line,
             cells,
+            self._images.place(found),
             code,
         )
 

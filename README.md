@@ -6,7 +6,7 @@ The name is the test: if something doesn't belong in an app called Lull, it
 doesn't go in.
 
 > [!NOTE]
-> Lull is young. It can't show images yet.
+> Lull is young. It can't paste images yet.
 
 ## What works
 
@@ -18,6 +18,8 @@ doesn't go in.
   website addresses work too. Lull suggests notes and headings while you type a link.
 - **Search** in all notes of the vault, as you type.
 - **Lists, checkboxes, quotes and callouts** such as `[!NOTE]`.
+- **Images** from your disk, for a `![](picture.png)` with a line for itself. Lull never
+  loads any from the web.
 - **Tables** with lined-up columns that wrap, and **code blocks** with syntax highlighting.
 - **A side panel** with the open notes, and the files of the folder as text you can edit.
   It stays hidden until you ask for it.
@@ -310,7 +312,8 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `table_layout.py` | lines up tables |
 | `table_widths.py` | how wide each column of a table gets |
 | `table_cells.py` | cells that have to be drawn, because a column before the last one wraps |
-| `text_layout.py` | what those two share |
+| `images.py` | finds and loads images, and makes room for them |
+| `text_layout.py` | what those three share |
 | `note_view.py` | draws bullets, checkboxes, rules and quote bars |
 | `zoom.py` | text sizes |
 | `colors.py` | gets colors from the theme, and colors code |

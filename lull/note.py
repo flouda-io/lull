@@ -67,7 +67,13 @@ class Note:
         self.widget.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.widget.add_css_class("view")
 
-        self.preview = LivePreview(view, looks.colors, looks.monospace, looks.highlight)
+        self.preview = LivePreview(
+            view,
+            looks.colors,
+            looks.monospace,
+            looks.highlight,
+            lambda target: links.image_path(self, target),
+        )
         view.preview = self.preview
         self.vim = Vim(
             view,

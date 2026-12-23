@@ -66,6 +66,14 @@ class Row(NamedTuple):
     aligns: tuple[str, ...]  # of each column, only on the | --- | line
 
 
+class Image(NamedTuple):
+    """An image that has its line for itself."""
+
+    start: int
+    end: int
+    target: str
+
+
 class Line(NamedTuple):
     text: str
     spans: tuple[Span, ...]
@@ -75,6 +83,7 @@ class Line(NamedTuple):
     number: str | None  # the right number for this item, if the text has another
     table: Row | None
     bars: tuple[str, ...]  # the color of each quote around this line, outermost first
+    image: Image | None = None
 
 
 _BLOCKS = Grammar(
@@ -149,6 +158,7 @@ _INLINE = Grammar(
     (inline_link (link_destination) @target) @target_link
     (uri_autolink) @autolink
     (image) @dim
+    (image (link_destination) @image_target) @image
     """,
 )
 
@@ -170,6 +180,7 @@ def parse(text, highlight):
     numbers = [None for _ in raw_lines]
     ordered = {}  # the markers of each numbered list
     rows = [None for _ in raw_lines]
+    images = [None for _ in raw_lines]
     bars = [[] for _ in raw_lines]
     tables = []  # the first and last line of each table
     row_starts = {}  # where a table row starts, in bytes
@@ -243,6 +254,15 @@ def parse(text, highlight):
                 Link(characters(row, first), characters(row, last), target, label)
             )
 
+    def add_image(where, target):
+        row = where.start_point.row
+        first, last = where.start_point.column, where.end_point.column
+        if row != where.end_point.row:
+            return
+        raw = raw_lines[row]
+        if not raw[:first].strip(b" \t>") and not raw[last:].strip():
+            images[row] = Image(characters(row, first), characters(row, last), target)
+
     def add_inline(ranges):
         styles, taken = [], []  # taken is where no address can start
         # The nodes are gone after this loop, so keep only where they are.
@@ -267,6 +287,8 @@ def parse(text, highlight):
                 node = found["target_link"]
                 label = node_text(node).rpartition("](")[0].removeprefix("[")
                 add_link(node_range(node), node_text(found["target"]), label)
+            elif "image" in found:
+                add_image(node_range(found["image"]), node_text(found["image_target"]))
             elif "autolink" in found:
                 where = node_range(found["autolink"])
                 add("link_text", where.start_point, where.end_point)
@@ -470,6 +492,7 @@ def parse(text, highlight):
                 numbers[row],
                 rows[row],
                 tuple(bars[row]),
+                images[row],
             )
         )
     return result
