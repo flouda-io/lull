@@ -19,11 +19,19 @@ TITLE_LENGTH = 60  # for a note without a name
 
 class Note:
     """widget goes into the window. on_modified(note) is called when it gets its first
-    unsaved change, and when it has none any more. vim_options are the arguments of Vim
+    unsaved change, and when it has none any more. on_edited(note) is called for every
+    change that you make. vim_options are the arguments of Vim
     that are the same for every note. links has the sources for suggestions."""
 
     def __init__(
-        self, looks, on_modified, overlay, suggestion_list, links, vim_options
+        self,
+        looks,
+        on_modified,
+        on_edited,
+        overlay,
+        suggestion_list,
+        links,
+        vim_options,
     ):
         self.id = str(uuid.uuid4())  # also for a note without a name
         self.path = None
@@ -31,6 +39,7 @@ class Note:
         self.seen = None  # that of the file when we last looked at it
         self._on_modified = on_modified
         self._apart = False  # is the text not what the file has, whatever GTK says?
+        self._filling = False  # is this text from a file, not from you?
 
         self.buffer = buffer = GtkSource.Buffer()
         buffer.set_highlight_syntax(False)
@@ -72,6 +81,7 @@ class Note:
             links.sources(self),
         )
         buffer.connect("modified-changed", lambda _: on_modified(self))
+        buffer.connect("changed", lambda _: self._filling or on_edited(self))
 
     @property
     def modified(self):
@@ -122,12 +132,14 @@ class Note:
         cursor = moved(self.cursor_offset, changes)
         buffer = self.buffer
         selecting = buffer.get_has_selection()
+        self._filling = True
         buffer.begin_user_action()
         # From the end, so that the earlier positions stay right.
         for start, end, new in reversed(changes):
             buffer.delete(*map(buffer.get_iter_at_offset, (start, end)))
             buffer.insert(buffer.get_iter_at_offset(start), new)
         buffer.end_user_action()
+        self._filling = False
         if not selecting:
             buffer.place_cursor(buffer.get_iter_at_offset(cursor))
         self.saved(data)
@@ -140,9 +152,11 @@ class Note:
         self._on_modified(self)  # GTK did not know about restored text
 
     def _set_text(self, text):
+        self._filling = True
         self.buffer.begin_irreversible_action()
         self.buffer.set_text(text)
         self.buffer.end_irreversible_action()
+        self._filling = False
         self.buffer.place_cursor(self.buffer.get_start_iter())
 
     def set_mode(self, mode):

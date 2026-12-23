@@ -45,6 +45,7 @@ ln -s "$PWD/bin/lull" ~/.local/bin/lull
 | `lull` | the current folder, as you left it |
 | `lull ~/notes` | that folder, as you left it. The first time, a new note |
 | `lull ideas.md` | that note, or a new one with that name, in the session of its folder |
+| `lull --profile work` | the same, but with sessions and unsaved text of its own |
 
 You can leave out `.md`. Your `.md` files only change with `:w`.
 
@@ -68,6 +69,7 @@ The usual vim keys work. These are worth knowing:
 | `\` | open the panel, or go to it. In the panel: close it |
 | `Ctrl+\` | open the panel with the open notes |
 | `Ctrl+/` | search all notes in the vault |
+| `Ctrl+Shift+R` | list the notes you edited last in this vault |
 | `Ctrl+H` `Ctrl+L` | go to the note, or to the open panel |
 | `Ctrl+=` `Ctrl+-` `Ctrl+0` | bigger, smaller or normal text, in the note or the panel |
 
@@ -131,6 +133,9 @@ it.
 and leaves you in the panel, and `dd` closes it. To close several, select them with `V`
 and press `d`. A note without a name is listed by its first line.
 
+`Ctrl+Shift+R` lists the notes you edited last in this vault, up to 100, also the closed
+ones. Here `dd` only takes a note off the list, until you edit it again.
+
 The panel shows its tabs at the top. `Tab` and `Shift+Tab` go through them.
 
 When another program changes the file of an open note, the note follows, and the cursor
@@ -141,10 +146,10 @@ is gone, `:w` creates it again.
 ## Vaults and sessions
 
 The folder Lull is opened in is the vault. Each has its own session: its open notes with
-their cursors and viewing modes, unsaved text, notes without a name, `:width`, `:dim` and
+their cursors and viewing modes, notes without a name, `:width`, `:dim` and
 text sizes. The panel comes back too: open or closed, its width and tab, the open folders
-and the cursor in the Files tab, and the last search. So do the earlier commands and
-searches that `↑` goes through.
+and the cursor in the Files tab, and the last search. So do the notes you edited last, and
+the earlier commands and searches that `↑` goes through.
 
 Lull stores all this a second after you stop typing, and when you close it. Undo history
 and the places `Ctrl+O` goes back to are not kept.
@@ -156,10 +161,32 @@ keep that and Lull says so: `:w!` overwrites the file, `:e!` takes its version.
 `:vault `, Lull suggests the folders you used before, the last one first. Type a path, such
 as `~/`, to find others. It stays where it is if the other folder is open in another window.
 
-A second window on the same folder starts empty. It keeps nothing, so it asks about
-unsaved changes before it closes.
+Unsaved text belongs to the note, not to the vault. Vaults can be inside each other, and
+`~/notes/work/plan.md` has the same unsaved text whether you open it from `~/notes` or from
+`~/notes/work`. It follows a note that you move or rename in the Files tab. A symlink to a
+note counts as a note of its own.
 
-Sessions are in `~/.local/state/lull`. Each unsaved text is a plain file there.
+A second window on the same folder starts empty, and does not keep its notes without a name.
+If two windows change the same note, the first one keeps its unsaved text. Before the
+second one closes, it asks about what it can't keep.
+
+### Profiles
+
+`lull --profile work` keeps all of this apart from what you do without it, or in another
+profile. A new name starts a new profile. `:vault` also says which one you are in.
+
+### Where it is
+
+Nothing goes into your folders except the notes you save. Lull keeps the rest in
+`~/.local/state/lull`, where each profile mirrors your folders:
+
+```
+default/home/you/notes/
+  .lull/vault.json               the session, if you opened ~/notes as a vault
+  .lull/unnamed/                 its notes without a name
+  .lull/notes/ideas.md/          what belongs to ideas.md, such as its unsaved text
+  work/.lull/notes/plan.md/      the same for work/plan.md
+```
 
 ## Searching all notes
 
@@ -239,8 +266,9 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | --- | --- |
 | `main.py` | the command line, the window, which notes are open, and `:vault` |
 | `note.py` | an open note: its text, view and vim |
-| `session.py` | brings a folder's session back, and says when to store it |
-| `session_files.py` | how sessions look on disk |
+| `session.py` | brings back a vault's session and unsaved text, and says when to store them |
+| `session_files.py` | how those look on disk |
+| `profile.py` | where on disk they are |
 | `disk_watch.py` | notices when the files of open notes change |
 | `text_changes.py` | what differs between two versions of a text |
 | `history.py` | the places `Ctrl+O` goes back to |
@@ -272,7 +300,10 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `panel.py` | the side panel: width, edge and tabs |
 | `list_tab.py` | what the tabs share |
 | `explorer.py` | the Files tab |
+| `note_list.py` | what the lists of notes share |
 | `open_notes.py` | the Open tab |
+| `recent.py` | the Recent tab |
+| `edited.py` | remembers which notes were edited |
 | `search_tab.py` | the Search tab |
 | `vault_search.py` | searches all notes, in small steps |
 | `line_origins.py` | remembers which file each of its lines stands for |

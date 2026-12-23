@@ -45,8 +45,8 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 | Files | the folder, as now | open | trash, after `:w` and a question |
 | Open | open notes, latest first, unsaved ones marked | go to it | close, and ask if unsaved |
 | Search | matching lines, grouped by note | go to the line | nothing |
-| History | recently edited notes, latest first | open | take it off the list |
-| Undo | the open note's undo tree | go to that state | nothing |
+| Recent | recently edited notes, latest first | open | take it off the list |
+| History | the written versions of the open note, as a tree | go to that version | nothing |
 
 ### Keys
 
@@ -55,6 +55,7 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 | `\` | open the panel on its last tab, or close it from inside |
 | `Ctrl+\` | open the Open tab |
 | `Ctrl+/` | open the Search tab and type a new search |
+| `Ctrl+Shift+R` | open the Recent tab |
 | `Ctrl+Shift+H` | open the History tab |
 | `Tab` `Shift+Tab` | next or previous tab, in the panel's normal mode only |
 | `Ctrl+^` `Ctrl+6` | back to the previous note |
@@ -90,8 +91,7 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
   never hides a newer version.
 - [x] Notice when an open note changes on disk, not only when saving.
 
-The first window on a vault owns its session. A second one starts empty, says so, and
-still asks about unsaved changes when it closes.
+The first window on a vault owns its session. A second one starts empty and says so.
 
 ## 4. Search across the vault
 
@@ -99,18 +99,44 @@ still asks about unsaved changes when it closes.
 - [x] The same patterns as `/`. Capital letters only count if you type one, in both.
 - [x] Stay quick while typing, also in a big folder.
 
-## 5. History and undo
+## 5. History
 
-- [ ] The History tab: recently edited notes, also the closed ones, with the dot for
+Lull keeps every version of a note that was written, as a tree. Vim's own undo stays as it
+is for the edits in between.
+
+### Where everything is kept
+
+- [x] One tree of folders in `~/.local/state/lull` that mirrors the real ones. What belongs
+  to a note is in one place, whichever vault it is opened from. Vaults can be inside each
+  other. Only a folder that was opened as one gets a session.
+- [x] Unsaved text belongs to the note. Notes without a name belong to the vault.
+- [x] A symlink in a vault belongs to that vault, as a note of its own.
+- [x] `--profile name` for a separate set of all this.
+- [x] It follows a note or folder that the Files tab renames or moves.
+
+### Recent
+
+- [x] The Recent tab: the notes edited in this vault, also the closed ones, with the dot for
   unsaved changes. The session remembers them.
-- [ ] Lull's own undo, as a tree. GTK can't save its undo steps, and it forgets what was
-  undone after a new edit. So Lull records the edits itself, and `u` and `Ctrl+R` use
-  that instead. One visit to insert mode is one step, as in vim.
-- [ ] The Undo tab: the open note's tree, where every state can be reached again.
-- [ ] Keep the tree in the session's cache, so it survives closing Lull.
-- [ ] When a file changed outside Lull, add that change to the tree as one more step.
-  This needs the last text Lull knew, stored with the tree. Then no history is lost,
-  and old steps never run on text they don't fit.
+
+### Versions
+
+- [ ] Every `:w` adds a version, unless nothing changed. The first one also keeps the file as
+  it was before. Each is stored whole and compressed, so that one damaged version can't
+  break the others.
+- [ ] A change by another program becomes a version too.
+- [ ] At most 1,000 for each note, and the oldest go first. None go because of their age.
+- [ ] `:clear-history` for the open note, after a question.
+
+### The History tab
+
+- [ ] A tree with thin lines, and the number and age of each version. The current one stands
+  out.
+- [ ] Moving through it shows the note as it was in that version. `Enter` takes it, and
+  leaving the tab brings the text back.
+- [ ] Text that was not written yet is kept aside, at the top, until the next `:w`.
+- [ ] When `u` has no edits left, it goes to the version before. `Ctrl+R` goes the other way,
+  along the latest branch.
 
 ## Any time
 
@@ -146,10 +172,6 @@ These wait until the feature they belong to works.
 - [ ] **Images in unnamed notes** go into `attachments/` in the vault's root. The first
   save moves them next to the note, and corrects their paths in it.
 - [ ] **Moving a note to another folder** must not break its images.
-- [ ] **Undo files keep deleted text**, such as a password pasted by mistake. Only the
-  user may read them, and there should be a way to clear them.
-- [ ] **Undo files must follow a note** that the explorer renames or moves.
-- [ ] **Undo files need a limit**, or they grow forever.
 
 ## Not planned
 

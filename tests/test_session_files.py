@@ -3,23 +3,23 @@
 python -m unittest tests/test_session_files.py"""
 
 import json
-import os
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
+from lull.edited import Edited
 from lull.session_files import (
     Broken,
     InUse,
-    SessionFiles,
+    NoteFiles,
     Stored,
     StoredFiles,
     StoredNote,
     StoredPanel,
     StoredSearch,
     StoredTyped,
-    known_vaults,
+    VaultFiles,
 )
 
 NAMED = "11111111-1111-4111-8111-111111111111"
@@ -33,23 +33,24 @@ class Sessions(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         self.vault = self.root / "notes"
         self.notes = [
-            StoredNote(NAMELESS, None, 3, "live", None, True),
-            StoredNote(NAMED, self.vault / "ä b.md", 0, "source", "abc", False),
+            StoredNote(NAMELESS, None, 3, "live"),
+            StoredNote(NAMED, self.vault / "ä b.md", 0, "source"),
         ]
         files = StoredFiles([self.vault / "work"], self.vault / "work" / "ö.md")
         search = StoredSearch("cat|dog", None, self.vault / "ö.md", 12)
         self.panel = StoredPanel(True, "Files", files, search)
         self.typed = StoredTyped(["w", "e çay"], ["cat|dog"])
+        self.edited = [Edited(NAMELESS, None), Edited(None, self.vault / "ö.md")]
 
     def open(self, vault=None):
-        files = SessionFiles(vault or self.vault, self.root / "state")
+        files = VaultFiles(self.root / "state", vault or self.vault)
         self.addCleanup(files.close)
         return files
 
     def store_and_reopen(self):
         files = self.open()
         files.store(
-            Stored(self.notes, SETTINGS, self.panel, self.typed),
+            Stored(self.notes, SETTINGS, self.panel, self.typed, self.edited),
             {NAMELESS: "häl\r\nlo\n"},
         )
         files.close()
@@ -61,7 +62,8 @@ class Sessions(unittest.TestCase):
     def test_comes_back_as_it_was(self):
         files = self.store_and_reopen()
         self.assertEqual(
-            files.load(), Stored(self.notes, SETTINGS, self.panel, self.typed)
+            files.load(),
+            Stored(self.notes, SETTINGS, self.panel, self.typed, self.edited),
         )
         self.assertEqual(files.text(NAMELESS), "häl\r\nlo\n")
 
@@ -71,71 +73,111 @@ class Sessions(unittest.TestCase):
 
     def test_panel_from_before_searches_were_kept(self):
         files = self.store_and_reopen()
-        found = json.loads((files.place / "session.json").read_text())
+        found = json.loads((files.place / "vault.json").read_text())
         del found["panel"]["search"]
-        (files.place / "session.json").write_text(json.dumps(found))
+        (files.place / "vault.json").write_text(json.dumps(found))
         self.assertEqual(files.load().panel, self.panel._replace(search=None))
 
     def test_session_from_before_the_panel_was_kept(self):
         files = self.store_and_reopen()
-        found = json.loads((files.place / "session.json").read_text())
+        found = json.loads((files.place / "vault.json").read_text())
         del found["panel"]
         del found["typed"]
-        (files.place / "session.json").write_text(json.dumps(found))
+        del found["edited"]
+        (files.place / "vault.json").write_text(json.dumps(found))
         stored = files.load()
-        self.assertEqual((stored.panel, stored.typed), (None, None))
+        self.assertEqual((stored.panel, stored.typed, stored.edited), (None, None, []))
 
     def test_only_one_window_has_it(self):
         self.open()
         with self.assertRaises(InUse):
             self.open()
 
-    def test_folders_with_the_same_name_stay_apart(self):
-        self.store_and_reopen()
-        self.assertIsNone(self.open(self.root / "other" / "notes").load())
+    def test_moved_vault(self):
+        self.store_and_reopen().close()
+        moved = self.root / "moved"
+        stored = self.open(moved).load()
+        self.assertEqual(stored.notes[1].path, moved / "ä b.md")
+        self.assertEqual(stored.panel.files.place, moved / "work" / "ö.md")
+
+    def test_note_from_outside(self):
+        outside = Path("/elsewhere/note.md")
+        self.notes = [self.notes[1]._replace(path=outside)]
+        self.assertEqual(self.store_and_reopen().load().notes[0].path, outside)
 
     def test_text_goes_once_it_is_saved(self):
         files = self.store_and_reopen()
         files.load()
         files.text(NAMELESS)
         files.store(Stored(self.notes[1:], SETTINGS, self.panel), {})
-        self.assertEqual(list(files.place.glob("*.md")), [])
+        self.assertEqual(list(files.place.glob("unnamed/*.md")), [])
 
     def test_broken_session_is_put_aside_with_its_texts(self):
         files = self.store_and_reopen()
-        (files.place / "session.json").write_text("{ oops")
+        (files.place / "vault.json").write_text("{ oops")
         with self.assertRaises(Broken) as caught:
             files.load()
         self.assertEqual(Path(str(caught.exception)).read_text(), "{ oops")
         files.store(Stored([], SETTINGS, None), {})
-        self.assertEqual(len(list(files.place.glob("*.md"))), 1)
-
-    def test_known_vaults(self):
-        others = [self.root / name for name in ("first", "last", "gone")]
-        for number, vault in enumerate([*others, self.vault]):
-            files = self.open(vault)
-            files.store(Stored([], SETTINGS, None), {})
-            os.utime(files.place / "lock", (number, number))
-            if vault.name != "gone":
-                vault.mkdir()
-        (self.root / "state" / "odd").mkdir()
-        (self.root / "state" / "odd" / "session.json").write_text("[]")
-        found = known_vaults(self.root / "state")
-        self.assertEqual(found, [self.vault, others[1], others[0]])
-
-    def test_no_vaults_yet(self):
-        self.assertEqual(known_vaults(self.root / "state"), [])
+        self.assertEqual(len(list(files.place.glob("unnamed/*.md"))), 1)
 
     def test_id_can_not_lead_elsewhere(self):
         self.notes = [self.notes[0]._replace(id="../../secret")]
         files = self.open()
-        files.store(Stored(self.notes, SETTINGS, self.panel, self.typed), {})
+        files.store(
+            Stored(self.notes, SETTINGS, self.panel, self.typed, self.edited), {}
+        )
         with self.assertRaises(Broken):
             files.load()
 
-    def test_only_for_its_owner(self):
-        place = self.store_and_reopen().place
-        self.assertEqual(place.stat().st_mode & 0o777, 0o700)
+
+class UnsavedTexts(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="lull-test-"))
+        self.addCleanup(shutil.rmtree, self.root)
+        self.place = self.root / "plan.md"
+
+    def open(self):
+        files = NoteFiles(self.place)
+        self.addCleanup(files.close)
+        return files
+
+    def test_comes_back(self):
+        self.assertFalse(NoteFiles.has_text(self.place))
+        files = self.open()
+        self.assertIsNone(files.load())
+        files.store("häl\r\nlo", "abc")
+        files.store("", "abc")
+        files.store("häl\r\nlo\n", "def")
+        files.close()
+        self.assertTrue(NoteFiles.has_text(self.place))
+        self.assertEqual(self.open().load(), ("häl\r\nlo\n", "def"))
+
+    def test_only_one_window_has_it(self):
+        self.open()
+        with self.assertRaises(InUse):
+            self.open()
+
+    def test_clear(self):
+        files = self.open()
+        files.store("text", None)
+        files.clear()
+        self.assertFalse(NoteFiles.has_text(self.place))
+        files.store("text", None)  # the same text again
+        self.assertEqual(files.load(), ("text", None))
+
+    def test_put_aside(self):
+        files = self.open()
+        files.store("theirs", "abc")
+        aside = files.put_aside()
+        files.store("mine", "abc")
+        self.assertEqual((aside.read_text(), files.load()[0]), ("theirs", "mine"))
+
+    def test_broken_details(self):
+        files = self.open()
+        files.store("text", "abc")
+        (self.place / "unsaved.json").write_text("[1")
+        self.assertEqual(files.load(), ("text", None))
 
 
 if __name__ == "__main__":

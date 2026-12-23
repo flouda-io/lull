@@ -55,7 +55,7 @@ def search(pattern, opened, paths):
     skip = set()
     for note, path, text in opened:
         if path:
-            skip |= {path, path.resolve()}
+            skip.add(path)
         hits = find_hits(pattern, text, left)
         left -= len(hits)
         yield Group(note, path, hits) if hits else None

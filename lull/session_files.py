@@ -1,37 +1,35 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Where a vault's session is kept between two runs of Lull: ~/.local/state/lull has a
-folder for each vault, with session.json and a plain file for each unsaved text."""
+"""How a vault and the unsaved text of a note look on disk. profile.py knows where."""
 
 import fcntl
-import hashlib
 import json
 import os
-import re
 import time
 import uuid
 from pathlib import Path
 from typing import NamedTuple
 
+from lull.edited import Edited
 from lull.files import read, write
 
-VERSION = 1  # of what session.json looks like
+VERSION = 1  # of what vault.json looks like
 
 
 class InUse(Exception):
-    """Another window has this session."""
+    """Another window has this."""
 
 
 class Broken(Exception):
-    """session.json makes no sense. It was put aside, under the name in the message."""
+    """vault.json makes no sense. It was put aside, under the name in the message."""
 
 
 class StoredNote(NamedTuple):
+    """An open note. Its text is stored apart from this."""
+
     id: str
     path: Path | None
     cursor: int
     mode: str
-    on_disk: str | None  # the fingerprint of the file its text started from
-    unsaved: bool  # is there a text for it?
 
 
 class StoredFiles(NamedTuple):
@@ -69,26 +67,17 @@ class Stored(NamedTuple):
     settings: dict[str, int]
     panel: StoredPanel | None
     typed: StoredTyped | None = None
+    edited: list[Edited] = ()  # the latest one first
 
 
-class SessionFiles:
-    """Raises InUse or OSError if this window can't have the session. Otherwise nobody
-    else can, until close() or until this process ends, however it ends."""
+class _Owned:
+    """A place that belongs to one window, until close() or until this process ends,
+    however it ends. Raises InUse or OSError if this window can't have it."""
 
-    def __init__(self, folder, state=None):
-        """state is the folder for all sessions."""
-        state = state or _state_folder()
-        state.mkdir(mode=0o700, parents=True, exist_ok=True)
-        # The name is for people. The number tells apart folders with the same name.
-        name = re.sub(r"[^\w.-]", "_", folder.name)[:60]
-        number = hashlib.sha256(os.fsencode(folder)).hexdigest()[:16]
-        self.place = state / f"{name}-{number}"
-        self.place.mkdir(mode=0o700, exist_ok=True)
-        self._folder = folder
-        self._json = self.place / "session.json"
-        self._written = {}  # the text in each file, by the note's id
-        self._last = None  # what is in session.json
-        self._lock = (self.place / "lock").open("w")
+    def __init__(self, place):
+        self.place = place
+        place.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._lock = (place / "lock").open("w")
         try:
             fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -97,10 +86,76 @@ class SessionFiles:
         except OSError:
             self.close()
             raise
-        os.utime(self._lock.fileno())  # for known_vaults()
 
     def close(self):
         self._lock.close()
+
+
+class NoteFiles(_Owned):
+    """The unsaved text of a note with a name."""
+
+    def __init__(self, place):
+        super().__init__(place)
+        self._last = None  # what is stored
+
+    @staticmethod
+    def has_text(place):
+        return _text_file(place).exists()
+
+    def load(self):
+        """The unsaved text, and the fingerprint of the file it was started from. None
+        if there is no text. Raises OSError or UnicodeDecodeError."""
+        data = read(_text_file(self.place))
+        if data is None:
+            return None
+        try:
+            on_disk = json.loads(read(self._about) or b"{}")["on_disk"]
+        except (ValueError, TypeError, KeyError):
+            on_disk = None  # then Lull says that the file changed, to be safe
+        self._last = data.decode(), on_disk
+        return self._last
+
+    def store(self, text, on_disk):
+        old_text, old_on_disk = self._last or (None, None)
+        if text != old_text:
+            write(_text_file(self.place), text.encode())
+        if not self._last or on_disk != old_on_disk:
+            write(self._about, json.dumps({"on_disk": on_disk}).encode())
+        self._last = text, on_disk
+
+    def clear(self):
+        _text_file(self.place).unlink(missing_ok=True)
+        self._about.unlink(missing_ok=True)
+        self._last = None
+
+    def put_aside(self):
+        """Make room for another text. Returns where the old one is now."""
+        aside = self.place / f"unsaved-{time.time_ns()}.md"
+        _text_file(self.place).rename(aside)
+        self._last = None
+        return aside
+
+    @property
+    def _about(self):
+        return self.place / "unsaved.json"
+
+
+def _text_file(place):
+    return place / "unsaved.md"
+
+
+class VaultFiles(_Owned):
+    """The session of a vault, and its notes without a name. Paths in the vault are
+    stored without the vault's own, so that it can be moved."""
+
+    def __init__(self, place, folder):
+        super().__init__(place)
+        self._folder = folder
+        self._json = place / "vault.json"
+        self._nameless = place / "unnamed"
+        self._written = {}  # the text in each file there, by the note's id
+        self._last = None  # what is in vault.json
+        os.utime(self._lock.fileno())  # for Profile.vaults()
 
     def load(self):
         """What was stored, or None if there is no session yet."""
@@ -111,40 +166,46 @@ class SessionFiles:
             found = json.loads(data)
             if found["version"] != VERSION:
                 raise ValueError("from another version of Lull")
-            notes = [_stored_note(one) for one in found["notes"]]
+            notes = [self._stored_note(one) for one in found["notes"]]
             settings = dict(found["settings"])
             if not all(isinstance(value, int) for value in settings.values()):
                 raise ValueError("a setting is not a number")
-            panel = _stored_panel(found.get("panel"))
+            panel = self._stored_panel(found.get("panel"))
             typed = _stored_typed(found.get("typed"))
+            edited = [self._stored_edited(one) for one in found.get("edited", ())]
         except (ValueError, TypeError, KeyError, AttributeError) as error:
             aside = self._json.with_name(f"broken-{time.time_ns()}.json")
             self._json.rename(aside)
             raise Broken(str(aside)) from error
         self._last = data
-        return Stored(notes, settings, panel, typed)
+        return Stored(notes, settings, panel, typed, edited)
 
     def text(self, note_id):
-        """The unsaved text of a note. Raises OSError or UnicodeDecodeError."""
-        text = self._text_file(note_id).read_bytes().decode()
+        """The text of a note without a name. Raises OSError or UnicodeDecodeError."""
+        text = self._nameless_file(note_id).read_bytes().decode()
         self._written[note_id] = text
         return text
 
     def store(self, stored, texts):
-        """texts has the unsaved ones, by the note's id. In this order, a crash halfway
-        leaves no note without its text."""
+        """texts has those of the notes without a name, by their id. In this order, a
+        crash halfway leaves no note without its text."""
+        if texts:
+            self._nameless.mkdir(exist_ok=True)
         for note_id, text in texts.items():
             if self._written.get(note_id) != text:
-                write(self._text_file(note_id), text.encode())
+                write(self._nameless_file(note_id), text.encode())
                 self._written[note_id] = text
         everything = {
             "version": VERSION,
-            "folder": str(self._folder),
             "settings": stored.settings,
-            "panel": stored.panel and _panel_to_store(stored.panel),
+            "panel": stored.panel and self._panel_to_store(stored.panel),
             "typed": stored.typed and stored.typed._asdict(),
+            "edited": [
+                {"note": one.note, "path": self._path_to_store(one.path)}
+                for one in stored.edited
+            ],
             "notes": [
-                {**note._asdict(), "path": str(note.path) if note.path else None}
+                {**note._asdict(), "path": self._path_to_store(note.path)}
                 for note in stored.notes
             ],
         }
@@ -154,75 +215,66 @@ class SessionFiles:
             self._last = data
         # Only texts we know. Others may be all that is left of a broken session.
         for note_id in self._written.keys() - texts.keys():
-            self._text_file(note_id).unlink(missing_ok=True)
+            self._nameless_file(note_id).unlink(missing_ok=True)
             del self._written[note_id]
 
-    def _text_file(self, note_id):
-        return self.place / f"{note_id}.md"
+    def _nameless_file(self, note_id):
+        return self._nameless / f"{note_id}.md"
 
+    def _path_to_store(self, path):
+        if path is None:
+            return None
+        inside = path.is_relative_to(self._folder)
+        return str(path.relative_to(self._folder) if inside else path)
 
-def known_vaults(state=None):
-    """The folders that have a session, the one opened last first."""
-    found = []
-    for stored in (state or _state_folder()).glob("*/session.json"):
-        try:
-            opened = (stored.parent / "lock").stat().st_mtime_ns
-            folder = Path(json.loads(stored.read_bytes())["folder"])
-        except (OSError, ValueError, TypeError, KeyError):
-            continue  # no use to anyone who is looking for a vault
-        if folder.is_dir():
-            found.append((opened, folder))
-    return [folder for _, folder in sorted(found, reverse=True)]
+    def _stored_path(self, found):
+        # A full path stays as it is here.
+        return None if found is None else self._folder / found
 
-
-def _state_folder():
-    state = os.environ.get("XDG_STATE_HOME", "")
-    # Only a full path counts, says the standard.
-    base = Path(state) if state.startswith("/") else Path.home() / ".local/state"
-    return base / "lull"
-
-
-def _stored_note(found):
-    note = StoredNote(**found)
-    if not isinstance(note.cursor, int) or note.cursor < 0:
-        raise ValueError("not a place in the text")
-    if note.mode not in ("live", "read-only", "source"):
-        raise ValueError("no such viewing mode")
-    # The id becomes a file name, so it must be nothing else than an id.
-    path = Path(note.path) if note.path is not None else None
-    return note._replace(id=str(uuid.UUID(note.id)), path=path)
-
-
-def _panel_to_store(panel):
-    files = panel.files and {
-        "folders": [str(path) for path in panel.files.folders],
-        "place": str(panel.files.place) if panel.files.place else None,
-    }
-    search = panel.search and {
-        **panel.search._asdict(),
-        "path": str(panel.search.path) if panel.search.path else None,
-    }
-    return {**panel._asdict(), "files": files, "search": search}
-
-
-def _stored_panel(found):
-    if not found:
-        return None
-    panel = StoredPanel(**found)
-    files = search = None
-    if panel.files:
-        files = StoredFiles(**panel.files)
-        folders = [Path(name) for name in files.folders]
-        place = Path(files.place) if files.place else None
-        files = StoredFiles(folders, place)
-    if panel.search:
-        search = StoredSearch(**panel.search)
-        if not isinstance(search.typed, str):
-            raise ValueError("not a search")
-        if not isinstance(search.offset, int | None):
+    def _stored_note(self, found):
+        note = StoredNote(**found)
+        if not isinstance(note.cursor, int) or note.cursor < 0:
             raise ValueError("not a place in the text")
-        search = search._replace(path=Path(search.path) if search.path else None)
-    return panel._replace(files=files, search=search)
+        if note.mode not in ("live", "read-only", "source"):
+            raise ValueError("no such viewing mode")
+        # The id becomes a file name, so it must be nothing else than an id.
+        note_id = str(uuid.UUID(note.id))
+        return note._replace(id=note_id, path=self._stored_path(note.path))
+
+    def _stored_edited(self, found):
+        entry = Edited(**found)
+        if (entry.note is None) == (entry.path is None):
+            raise ValueError("not a note")
+        return entry._replace(path=self._stored_path(entry.path))
+
+    def _panel_to_store(self, panel):
+        files = panel.files and {
+            "folders": [self._path_to_store(path) for path in panel.files.folders],
+            "place": self._path_to_store(panel.files.place),
+        }
+        search = panel.search and {
+            **panel.search._asdict(),
+            "path": self._path_to_store(panel.search.path),
+        }
+        return {**panel._asdict(), "files": files, "search": search}
+
+    def _stored_panel(self, found):
+        if not found:
+            return None
+        panel = StoredPanel(**found)
+        files = search = None
+        if panel.files:
+            files = StoredFiles(**panel.files)
+            folders = [self._folder / name for name in files.folders]
+            files = StoredFiles(folders, self._stored_path(files.place))
+        if panel.search:
+            search = StoredSearch(**panel.search)
+            if not isinstance(search.typed, str):
+                raise ValueError("not a search")
+            if not isinstance(search.offset, int | None):
+                raise ValueError("not a place in the text")
+            search = search._replace(path=self._stored_path(search.path))
+        return panel._replace(files=files, search=search)
 
 
 def _stored_typed(found):

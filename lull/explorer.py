@@ -394,9 +394,9 @@ class Explorer(ListTab):
             self._window.say(f"stopped: {error.strerror or error}")
             return
         self._open = {changes.relocate(path) for path in self._open}
-        self._window.files_moved(changes.relocate)
+        problem = self._window.files_moved(changes)
         self._load(changes.targets.get(self._row()))
-        self._window.say("done")
+        self._window.say(problem or "done")
         if close_after:
             self._window.close_panel()
 

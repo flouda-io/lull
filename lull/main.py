@@ -20,6 +20,7 @@ from lull.colors import read_looks
 from lull.commands import note_commands
 from lull.completions import complete
 from lull.disk_watch import DiskWatch
+from lull.edited import EditedNotes
 from lull.explorer import Explorer
 from lull.files import fingerprint, note_path, read, short, write
 from lull.history import History, Place
@@ -28,6 +29,8 @@ from lull.note import Note
 from lull.note_view import MARGIN
 from lull.open_notes import OpenNotes
 from lull.panel import Panel
+from lull.profile import DEFAULT, Profile, usable_name
+from lull.recent import Recent
 from lull.search_tab import SearchTab
 from lull.session import Session
 from lull.session_files import StoredPanel
@@ -65,15 +68,17 @@ PREVIOUS_NOTE = (Gdk.KEY_asciicircum, Gdk.KEY_dead_circumflex, Gdk.KEY_6)
 
 
 class Window(Adw.ApplicationWindow):
-    def __init__(self, app, folder, path=None):
+    def __init__(self, app, profile, folder, path=None):
         """path can be a note that does not exist yet, or None for a nameless one."""
         super().__init__(application=app)
         self.set_default_size(900, 900)
         self.folder = folder  # the vault, and where names typed after :e and :w start
         self.note = None  # the one in sight
         self.open_notes = []  # the one used last comes first
+        self.edited = EditedNotes()
         self._history = History()
-        self._session = Session(self)
+        self._profile = profile
+        self._session = Session(self, profile)
         self._disk = DiskWatch(self)
         self._message = ""
         self._leaving = False  # is it decided that the window closes?
@@ -104,11 +109,13 @@ class Window(Adw.ApplicationWindow):
         self._panel = Panel()
         self._files = Explorer(self, folder, looks, command_list)
         self._open_tab = OpenNotes(self, looks, command_list)
+        self._recent_tab = Recent(self, looks, command_list)
         self.memory = VimMemory(lambda: self._session.touch())  # for all notes
         self._search_tab = SearchTab(self, looks, command_list, self.memory)
         self._panel.add(self._files)
         self._panel.add(self._open_tab)
         self._panel.add(self._search_tab)
+        self._panel.add(self._recent_tab)
         note_area.add_overlay(self._panel.widget)
         # Opening a folder or searching changes the text of the list.
         for tab in (self._files, self._search_tab):
@@ -122,7 +129,7 @@ class Window(Adw.ApplicationWindow):
             "forward": self._go_forward,
             "refuse": self.refuse_edit,
             "suggestion_list": command_list,
-            "complete": lambda typed: complete(typed, self.folder),
+            "complete": lambda typed: complete(typed, self.folder, profile.vaults),
             "mappings": {"\\": self._panel.show},
             "memory": self.memory,
         }
@@ -131,9 +138,11 @@ class Window(Adw.ApplicationWindow):
         problem = self._session.open(folder)
         news = self._begin(path)
         if problem:
-            self.say(f"nothing is kept here: {problem}")
+            self.say(f"notes without a name are not kept here: {problem}")
         elif news:
             self.say(news)
+        elif profile.is_new and profile.name != DEFAULT:
+            self.say(f"new profile: {profile.name}")
         self.connect("notify::focus-widget", self._on_focus)
         self.connect("realize", self._on_realize)
         self.connect("notify::is-active", self._on_active)
@@ -151,13 +160,13 @@ class Window(Adw.ApplicationWindow):
         self.note.preview.flush()
         if self._message:
             self.say("")
-        if state & Gdk.ModifierType.CONTROL_MASK and self._window_key(keyval):
+        shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
+        if state & Gdk.ModifierType.CONTROL_MASK and self._window_key(keyval, shift):
             return True
         if self._in_panel:
             tab = self._panel.tab
             back = keyval == Gdk.KEY_ISO_Left_Tab
             if (back or keyval == Gdk.KEY_Tab) and tab.ready:
-                shift = state & Gdk.ModifierType.SHIFT_MASK
                 self._panel.step(-1 if back or shift else 1)
                 return True
             return tab.handle_key(keyval, state)
@@ -165,7 +174,7 @@ class Window(Adw.ApplicationWindow):
             return True
         return self.note.vim.handle_key(keyval, state)
 
-    def _window_key(self, keyval):
+    def _window_key(self, keyval, shift):
         """The keys with Ctrl that work in the note and in the panel. Most of them only
         while vim has no other use for them."""
         if keyval in ZOOM_KEYS:
@@ -183,6 +192,8 @@ class Window(Adw.ApplicationWindow):
         elif keyval in (Gdk.KEY_slash, Gdk.KEY_KP_Divide):
             self._panel.show(self._search_tab)
             self._search_tab.begin()
+        elif shift and keyval in (Gdk.KEY_R, Gdk.KEY_r):
+            self._panel.show(self._recent_tab)
         elif keyval in PREVIOUS_NOTE:
             self._go_to_previous()
         else:
@@ -261,6 +272,17 @@ class Window(Adw.ApplicationWindow):
         self._panel.tab.view.queue_draw()  # it has dots too
         self._session.touch()
 
+    def _on_edited(self, note):
+        if self.edited.add(note):
+            self._panel.refresh()
+        self._session.touch()
+
+    def forget_edited(self, entries):
+        """Take them off the Recent tab, until they are edited again."""
+        self.edited.remove(entries)
+        self._panel.refresh()
+        self._session.touch()
+
     # --- the panel
 
     @property
@@ -314,9 +336,13 @@ class Window(Adw.ApplicationWindow):
             self._panel.show()
             self.note.view.grab_focus()
 
-    def files_moved(self, relocate):
-        """Keep up with notes that got another name or place."""
+    def files_moved(self, changes):
+        """Keep up with notes that got another name or place. Returns what went wrong,
+        or ""."""
+        problem = self._session.files_moved(changes)
+        relocate = changes.relocate
         self._history.relocate(relocate)
+        self.edited.relocate(relocate)
         for note in self.open_notes:
             if note.path:
                 note.path = relocate(note.path)
@@ -324,6 +350,7 @@ class Window(Adw.ApplicationWindow):
                     note.seen = None  # deleted in the file list, so that is no news
         self._show_path()
         self._session.touch()
+        return problem
 
     # --- the vault
 
@@ -341,7 +368,9 @@ class Window(Adw.ApplicationWindow):
     def go_to_vault(self, name=""):
         """:vault goes on in another folder. Without a name, it says which one this is."""
         if not name:
-            self.say(short(self.folder))
+            profile = self._profile.name
+            where = f" (profile {profile})" if profile != DEFAULT else ""
+            self.say(short(self.folder) + where)
             return
         try:
             folder = (self.folder / Path(name).expanduser()).resolve()
@@ -356,7 +385,7 @@ class Window(Adw.ApplicationWindow):
             GLib.idle_add(self._switch_vault, folder)
 
     def _switch_vault(self, folder):
-        session = Session(self)
+        session = Session(self, self._profile)
         problem = session.open(folder)
         if problem:
             self.say(f"not switched to {short(folder)}: {problem}")
@@ -368,6 +397,7 @@ class Window(Adw.ApplicationWindow):
         self.close_panel()
         old, self.open_notes = self.open_notes, []
         self.folder, self._session = folder, session
+        self.edited = EditedNotes()
         self._history = History()
         self._files.change_root(folder)
         self._search_tab.clear()
@@ -389,13 +419,13 @@ class Window(Adw.ApplicationWindow):
         note = Note(
             self._looks,
             self._on_modified,
+            self._on_edited,
             self._overlay,
             self._link_list,
             self._links,
             self._vim_options,
         )
         self._zoom.add(note.view)
-        note.buffer.connect("changed", lambda _: self._session.touch())
         if not self._hide_marks:
             note.preview.set_hide_marks(False)
         self.open_notes.append(note)
@@ -404,10 +434,9 @@ class Window(Adw.ApplicationWindow):
         return note
 
     def find_note(self, path):
-        """The open note with this file, also if a link leads to it."""
-        real = path.resolve()
+        """The open note with this path. A link to its file is a note of its own."""
         for note in self.open_notes:
-            if note.path and (note.path == path or note.path.resolve() == real):
+            if note.path and note.path == path:
                 return note
         return None
 
@@ -478,22 +507,31 @@ class Window(Adw.ApplicationWindow):
         """Go to a note, and open it if it isn't yet. start one that doesn't exist.
         Returns False, and changes nothing, if that fails."""
         note = self.find_note(path)
+        news = ""
         if not note:
             if not start and not path.is_file():
                 broken = path.is_symlink()
                 why = "a link to a file that is not there" if broken else "no such note"
                 self.say(f"{why}: {path.name}")
                 return False
-            found = self._read(path)
-            if not found:
+            note, news = self._bring(path, start)
+            if not note:
+                self.say(news)
                 return False
-            note = self.new_note()
-            note.path = path
-            note.fill(*found)
         self.go_to_note(note)
-        if note.on_disk is None and not note.modified:
+        if news:
+            self.say(news)
+        elif note.on_disk is None and not note.modified:
             self.say(f"new note: {path.name}")
         return True
+
+    def _bring(self, path, start=False):
+        """Open a note, but don't show it yet. Returns it, or None if that fails, and
+        what there is to say about it, or ""."""
+        note, problem = self._session.open_note(path, start)
+        if not problem and note and note.modified:
+            problem = "your unsaved text is back"
+        return note, f"{path.name}: {problem}" if problem else ""
 
     def _read(self, path):
         """Its text and exact content, or None if that fails."""
@@ -547,6 +585,7 @@ class Window(Adw.ApplicationWindow):
         self.open_notes.remove(note)
         self._stack.remove(note.widget)
         self._history.forget(note)
+        self.edited.forget(note)
         self._disk.follow_notes()
         self._session.touch()
 
@@ -602,19 +641,20 @@ class Window(Adw.ApplicationWindow):
         place, here = places.pop(), self._here()
         open_ones = [note for note in self.open_notes if note.id == place.note]
         note = open_ones[0] if open_ones else self.find_note(place.path)
+        news = ""
         if not note:
             if not place.path.is_file():
                 self.say(f"no such note: {place.path.name}")
                 return True
-            found = self._read(place.path)
-            if not found:
+            note, news = self._bring(place.path)
+            if not note:
+                self.say(news or f"no such note: {place.path.name}")
                 return True
-            note = self.new_note()
-            note.path = place.path
-            note.fill(*found)
         way_back.append(here)
         self._show(note)
         note.show_offset(place.offset)
+        if news:
+            self.say(news)
         return True
 
     # --- how the note looks
@@ -673,9 +713,13 @@ class Window(Adw.ApplicationWindow):
             self.say(f"copy saved: {path.name}")
             return True
         named = note.path is None
+        if named:
+            self.edited.forget(note)  # it goes by its path from now on
         note.path = path
         if named:
             self._history.rename(note)
+        if named or note.modified:
+            self.edited.add(note)  # maybe it was changed in an earlier session
         note.saved(data)
         self._show_path()
         self._panel.refresh()
@@ -722,9 +766,7 @@ class Window(Adw.ApplicationWindow):
             self._panel.show(self._files)
             self.say("unsaved changes here: :w to apply them, :e! to drop them")
             return False
-        if self._session.finish(dropped):
-            return True
-        notes = [n for n in self.open_notes if n.modified and n not in dropped]
+        notes = self._session.finish(dropped)
         if notes:
             if self.note not in notes:
                 self.go_to_note(notes[0])
@@ -747,10 +789,23 @@ def main():
         default=".",
         help="a note, or a folder to go on in (default: this folder)",
     )
-    path = note_path(Path.cwd(), parser.parse_args().path)
+    parser.add_argument(
+        "--profile",
+        metavar="name",
+        default=DEFAULT,
+        help="keep sessions and unsaved text apart from those of other profiles",
+    )
+    args = parser.parse_args()
+    if not usable_name(args.profile):
+        parser.error("a profile is named with letters, numbers, dots, - and _")
+    path = note_path(Path.cwd(), args.path)
     folder, note = (path, None) if path.is_dir() else (path.parent, path)
     if not folder.is_dir():
         parser.error(f"no such folder: {folder}")
+    # A vault is always the real folder. A note in it can be a link.
+    folder = folder.resolve()
+    note = note and folder / note.name
+    profile = Profile(args.profile)
 
     # Every window is its own process for now, so one can't take down the others.
     flags = Gio.ApplicationFlags.NON_UNIQUE
@@ -764,7 +819,7 @@ def main():
             provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
         )
-        Window(app, folder, note).present()
+        Window(app, profile, folder, note).present()
 
     app.connect("activate", activate)
     return app.run([])

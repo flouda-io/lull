@@ -15,8 +15,9 @@ def has_ending(name):
 
 
 def note_path(folder, name):
-    """The file that a name such as "ideas" or "../work/plan.md" means."""
-    path = (folder / Path(name).expanduser()).resolve()
+    """The file that a name such as "ideas" or "../work/plan.md" means. Links in it stay:
+    a link in a vault belongs to that vault."""
+    path = Path(os.path.abspath(folder / Path(name).expanduser()))
     if has_ending(path.name) or path.exists():
         return path
     return path.with_name(f"{path.name}.md")

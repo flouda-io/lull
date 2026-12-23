@@ -7,7 +7,6 @@ import re
 from pathlib import Path
 
 from lull.files import note_path, short
-from lull.session_files import known_vaults
 from lull.suggestions import ROWS, Suggestion, best
 
 COMMANDS = (
@@ -41,15 +40,16 @@ WITH_PATH = re.compile(r"(e!?|new|w!?|wq|x) +(.*)")
 WITH_VAULT = re.compile(r"vault +(.*)")
 
 
-def complete(typed, folder):
-    """The suggestions for a ":" line, without its colon."""
+def complete(typed, folder, known_vaults):
+    """The suggestions for a ":" line, without its colon. known_vaults() returns the
+    folders that were opened before."""
     with_path = WITH_PATH.fullmatch(typed)
     with_vault = WITH_VAULT.fullmatch(typed)
     if not with_path and not with_vault:
         return best(COMMANDS, typed, anywhere=False)
     try:
         if with_vault:
-            return _vaults(with_vault[1], folder)
+            return _vaults(with_vault[1], folder, known_vaults())
         return _paths(with_path[1], with_path[2], folder)
     except (OSError, RuntimeError):  # no such folder, or no such ~user
         return []
@@ -91,7 +91,7 @@ def _inside(command, name, folder, with_notes):
     )
 
 
-def _vaults(name, folder):
+def _vaults(name, folder, vaults):
     """Earlier ones, the last one first. A path also gets the folders it can go on to."""
     known = [
         Suggestion(
@@ -100,7 +100,7 @@ def _vaults(name, folder):
             short(vault.parent),
             names=(str(vault), short(vault)),
         )
-        for vault in known_vaults()
+        for vault in vaults
         if vault != folder
     ]
     options = best(known, name)
