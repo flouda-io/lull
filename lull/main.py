@@ -28,6 +28,7 @@ from lull.note import Note
 from lull.note_view import MARGIN
 from lull.open_notes import OpenNotes
 from lull.panel import Panel
+from lull.search_tab import SearchTab
 from lull.session import Session
 from lull.session_files import StoredPanel
 from lull.suggestions import SuggestionList
@@ -103,12 +104,16 @@ class Window(Adw.ApplicationWindow):
         self._panel = Panel()
         self._files = Explorer(self, folder, looks, command_list)
         self._open_tab = OpenNotes(self, looks, command_list)
+        self.memory = VimMemory(lambda: self._session.touch())  # for all notes
+        self._search_tab = SearchTab(self, looks, command_list, self.memory)
         self._panel.add(self._files)
         self._panel.add(self._open_tab)
+        self._panel.add(self._search_tab)
         note_area.add_overlay(self._panel.widget)
-        # Opening and closing folders changes the text of the list.
-        listed = self._files.view.get_buffer()
-        listed.connect("changed", lambda _: self._session.touch())
+        # Opening a folder or searching changes the text of the list.
+        for tab in (self._files, self._search_tab):
+            listed = tab.view.get_buffer()
+            listed.connect("changed", lambda _: self._session.touch())
         self._vim_options = {
             "commands": note_commands(self),
             "on_status": self.show_status,
@@ -119,7 +124,7 @@ class Window(Adw.ApplicationWindow):
             "suggestion_list": command_list,
             "complete": lambda typed: complete(typed, self.folder),
             "mappings": {"\\": self._panel.show},
-            "memory": VimMemory(),
+            "memory": self.memory,
         }
 
         self._normal_settings = self.settings
@@ -175,6 +180,9 @@ class Window(Adw.ApplicationWindow):
                 self._panel.show()
         elif keyval == Gdk.KEY_backslash:
             self._panel.show(self._open_tab)
+        elif keyval in (Gdk.KEY_slash, Gdk.KEY_KP_Divide):
+            self._panel.show(self._search_tab)
+            self._search_tab.begin()
         elif keyval in PREVIOUS_NOTE:
             self._go_to_previous()
         else:
@@ -230,10 +238,10 @@ class Window(Adw.ApplicationWindow):
         if not self.note:
             return  # the window is still being built
         if self._message:
-            text, remark, typing = self._message, "", False
+            self._bottom_line.show(self._message, "", typing=False)
         else:
-            (text, remark), typing = self._active.status, self._active.typing
-        self._bottom_line.show(text, remark, typing)
+            active = self._active
+            self._bottom_line.show(*active.status, active.typing, active.after_caret)
         self._disk.try_again()
 
     def refuse_edit(self):
@@ -293,11 +301,14 @@ class Window(Adw.ApplicationWindow):
     def panel_state(self):
         """What the session keeps of it."""
         panel = self._panel
-        return StoredPanel(panel.visible, panel.tab.name, self._files.left)
+        return StoredPanel(
+            panel.visible, panel.tab.name, self._files.left, self._search_tab.left
+        )
 
     def _restore_panel(self, state):
         """The keyboard starts in the note, also if it was in the panel."""
         self._files.left = state.files
+        self._search_tab.left = state.search
         self._panel.choose(state.tab)
         if state.visible:
             self._panel.show()
@@ -359,8 +370,10 @@ class Window(Adw.ApplicationWindow):
         self.folder, self._session = folder, session
         self._history = History()
         self._files.change_root(folder)
+        self._search_tab.clear()
         self._panel.choose(self._files.name)
         self.use_settings(self._normal_settings)
+        self.memory.change_vault()
         news = self._begin()
         for note in old:
             self._stack.remove(note.widget)
@@ -425,6 +438,35 @@ class Window(Adw.ApplicationWindow):
             here = self._here()
             self._show(note)
             self._remember(here)
+
+    def bring_up(self, note_id, path):
+        """A note from the Search tab, which may be closed by now. Returns False if that
+        fails."""
+        found = [note for note in self.open_notes if note.id == note_id]
+        if found:
+            self.go_to_note(found[0])
+        elif path:
+            return self.open_note(path)
+        else:
+            self.say("this note is closed")
+        return bool(found)
+
+    def show_match(self, note_id, path, offset):
+        """The same, and go to a match in it. The text may have changed since, so go to
+        the one that is closest to where it was."""
+        came_from, here = self.note, self._here()
+        if not self.bring_up(note_id, path):
+            return
+        if self.note is came_from:
+            self.note.leave()  # visual mode
+            self._remember(here)
+        self.note.view.grab_focus()
+        matches = self.note.vim.show_matches()
+        if not matches:
+            self.say("this is not in the note any more")
+            return
+        starts = [start for start, _ in matches]
+        self.note.show_offset(min(starts, key=lambda start: abs(start - offset)))
 
     def _go_to_previous(self):
         if len(self.open_notes) > 1:

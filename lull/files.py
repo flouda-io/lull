@@ -49,16 +49,22 @@ def write(path, data):
 
 def find_notes(root):
     """Every note in a folder and the ones inside it, but no hidden ones."""
-    found, seen = [], 0
+    return [path for found in walk_notes(root) for path in found]
+
+
+def walk_notes(root):
+    """The same, as a list for each folder."""
+    seen = 0
     for place, folders, names in os.walk(root):
         folders[:] = sorted(name for name in folders if not name.startswith("."))
         seen += len(folders) + len(names)
-        for name in sorted(names, key=str.lower):
-            if name.endswith(".md") and not name.startswith("."):
-                found.append(Path(place, name))
+        yield [
+            Path(place, name)
+            for name in sorted(names, key=str.lower)
+            if name.endswith(".md") and not name.startswith(".")
+        ]
         if seen > MOST_SEARCHED:
             break
-    return found
 
 
 def fingerprint(data):

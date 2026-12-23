@@ -136,7 +136,7 @@ class Vim:
         code = Gdk.keyval_to_unicode(keyval)
         char = chr(code) if code else ""
         if self._search.typing:
-            if char or keyval in (Gdk.KEY_Up, Gdk.KEY_Down):
+            if not _is_modifier(keyval):
                 self._search.type(keyval, char, ctrl)
             return True
 
@@ -221,10 +221,21 @@ class Vim:
         return False
 
     @property
+    def after_caret(self):
+        """How many letters of the line being typed come after the caret."""
+        if self._search.typing:
+            return self._search.after_caret
+        return self._command_line.after_caret if self._command_line.typing else 0
+
+    @property
     def ready(self):
         """Is no text being typed, and no command half typed?"""
         half = self._keys.waiting or self._pending or self._block.waiting
         return not (self.typing or self.inserting or half)
+
+    def show_matches(self):
+        """Of the last search, as n would. Returns where each starts and ends."""
+        return self._search.show_matches()
 
     def cancel(self):
         """Drop a half-typed command."""

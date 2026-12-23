@@ -41,16 +41,34 @@ class StoredFiles(NamedTuple):
     place: Path | None  # what the cursor was on
 
 
+class StoredSearch(NamedTuple):
+    """The Search tab. The list itself is made again."""
+
+    typed: str
+    note: str | None  # these three are for the row the cursor was on
+    path: Path | None
+    offset: int | None
+
+
 class StoredPanel(NamedTuple):
     visible: bool
     tab: str  # its name
     files: StoredFiles | None
+    search: StoredSearch | None = None
+
+
+class StoredTyped(NamedTuple):
+    """Earlier ":" commands and searches, the latest one last."""
+
+    commands: list[str]
+    searches: list[str]
 
 
 class Stored(NamedTuple):
     notes: list[StoredNote]
     settings: dict[str, int]
     panel: StoredPanel | None
+    typed: StoredTyped | None = None
 
 
 class SessionFiles:
@@ -98,12 +116,13 @@ class SessionFiles:
             if not all(isinstance(value, int) for value in settings.values()):
                 raise ValueError("a setting is not a number")
             panel = _stored_panel(found.get("panel"))
+            typed = _stored_typed(found.get("typed"))
         except (ValueError, TypeError, KeyError, AttributeError) as error:
             aside = self._json.with_name(f"broken-{time.time_ns()}.json")
             self._json.rename(aside)
             raise Broken(str(aside)) from error
         self._last = data
-        return Stored(notes, settings, panel)
+        return Stored(notes, settings, panel, typed)
 
     def text(self, note_id):
         """The unsaved text of a note. Raises OSError or UnicodeDecodeError."""
@@ -123,6 +142,7 @@ class SessionFiles:
             "folder": str(self._folder),
             "settings": stored.settings,
             "panel": stored.panel and _panel_to_store(stored.panel),
+            "typed": stored.typed and stored.typed._asdict(),
             "notes": [
                 {**note._asdict(), "path": str(note.path) if note.path else None}
                 for note in stored.notes
@@ -178,16 +198,38 @@ def _panel_to_store(panel):
         "folders": [str(path) for path in panel.files.folders],
         "place": str(panel.files.place) if panel.files.place else None,
     }
-    return {**panel._asdict(), "files": files}
+    search = panel.search and {
+        **panel.search._asdict(),
+        "path": str(panel.search.path) if panel.search.path else None,
+    }
+    return {**panel._asdict(), "files": files, "search": search}
 
 
 def _stored_panel(found):
     if not found:
         return None
     panel = StoredPanel(**found)
-    if not panel.files:
-        return panel
-    files = StoredFiles(**panel.files)
-    folders = [Path(name) for name in files.folders]
-    place = Path(files.place) if files.place else None
-    return panel._replace(files=StoredFiles(folders, place))
+    files = search = None
+    if panel.files:
+        files = StoredFiles(**panel.files)
+        folders = [Path(name) for name in files.folders]
+        place = Path(files.place) if files.place else None
+        files = StoredFiles(folders, place)
+    if panel.search:
+        search = StoredSearch(**panel.search)
+        if not isinstance(search.typed, str):
+            raise ValueError("not a search")
+        if not isinstance(search.offset, int | None):
+            raise ValueError("not a place in the text")
+        search = search._replace(path=Path(search.path) if search.path else None)
+    return panel._replace(files=files, search=search)
+
+
+def _stored_typed(found):
+    if not found:
+        return None
+    typed = StoredTyped(**found)
+    for texts in typed:
+        if not isinstance(texts, list) or not all(isinstance(t, str) for t in texts):
+            raise ValueError("not a list of texts")
+    return typed

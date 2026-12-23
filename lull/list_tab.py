@@ -6,6 +6,19 @@ from gi.repository import GLib, Graphene, Gtk, GtkSource, Pango
 from lull.colors import faded
 from lull.note_view import MARGIN, NoteView, fill
 from lull.preview import Decorations
+from lull.suggestions import Suggestion, best
+from lull.vim import Vim
+
+# Of the lists that are not edited.
+COMMANDS = (
+    Suggestion("q", "q", "close the panel"),
+    Suggestion("wa", "wa", "save all notes"),
+    Suggestion("new", "new", "start an empty note"),
+    Suggestion("noh", "noh", "clear the search highlights"),
+    Suggestion("qa", "qa", "close Lull"),
+    Suggestion("wqa", "wqa", "save all notes and close Lull"),
+    Suggestion("qa!", "qa!", "close Lull and drop all changes"),
+)
 
 
 class ListTab:
@@ -54,6 +67,35 @@ class ListTab:
         self.widget = Gtk.Overlay(child=scroller)
         self.widget.add_overlay(self._question)
 
+    def _read_only_vim(self, looks, suggestion_list, follow, refusal):
+        """For a list that is not edited. window has start_note, save_all, close_panel,
+        quit and quit_anyway for this."""
+        window = self._window
+        return Vim(
+            self.view,
+            {
+                "q": lambda _: window.close_panel(),
+                "q!": lambda _: window.close_panel(),
+                "new": window.start_note,
+                "wa": lambda _: window.save_all(),
+                "wqa": lambda _: window.save_all() and window.quit(),
+                "xa": lambda _: window.save_all() and window.quit(),
+                "qa": lambda _: window.quit(),
+                "qa!": lambda _: window.quit_anyway(),
+            },
+            window.show_status,
+            set_raw_anchor=lambda _mark: None,
+            colors=looks.matches,
+            follow=follow,
+            back=lambda: False,
+            reveal=lambda _everything: None,
+            refuse=lambda: window.say(refusal),
+            forward=lambda: False,
+            suggestion_list=suggestion_list,
+            complete=lambda typed: best(COMMANDS, typed, anywhere=False),
+            mappings={"\\": window.close_panel},
+        )
+
     @property
     def ready(self):
         """Can the keyboard leave now, or is something being typed or asked?"""
@@ -68,6 +110,10 @@ class ListTab:
     @property
     def typing(self):
         return not self._answers and self._vim.typing
+
+    @property
+    def after_caret(self):
+        return 0 if self._answers else self._vim.after_caret
 
     # --- questions
 
@@ -91,6 +137,14 @@ class ListTab:
             answer()
         return True
 
+    def _folder_of(self, path):
+        """The folder a note is in, unless it is the vault itself."""
+        root = self._window.folder
+        if not path or path.parent == root:
+            return ""
+        folder = path.parent
+        return str(folder.relative_to(root) if root in folder.parents else folder)
+
     # --- lines of the text
 
     def _texts(self):
@@ -98,6 +152,10 @@ class ListTab:
 
     def _row(self):
         return self._buffer.get_iter_at_mark(self._buffer.get_insert()).get_line()
+
+    def _cursor_column(self):
+        cursor = self._buffer.get_insert()
+        return self._buffer.get_iter_at_mark(cursor).get_line_offset()
 
     def _line_start(self, row):
         where = self._buffer.get_start_iter()

@@ -54,7 +54,7 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 | --- | --- |
 | `\` | open the panel on its last tab, or close it from inside |
 | `Ctrl+\` | open the Open tab |
-| `Ctrl+Shift+F` | open the Search tab |
+| `Ctrl+/` | open the Search tab and type a new search |
 | `Ctrl+Shift+H` | open the History tab |
 | `Tab` `Shift+Tab` | next or previous tab, in the panel's normal mode only |
 | `Ctrl+^` `Ctrl+6` | back to the previous note |
@@ -95,9 +95,9 @@ still asks about unsaved changes when it closes.
 
 ## 4. Search across the vault
 
-- [ ] The Search tab: the note's name, with a short piece around each match below it.
-- [ ] The same patterns as `/`.
-- [ ] Stay quick while typing, also in a big folder.
+- [x] The Search tab: the note's name, with a short piece around each match below it.
+- [x] The same patterns as `/`. Capital letters only count if you type one, in both.
+- [x] Stay quick while typing, also in a big folder.
 
 ## 5. History and undo
 

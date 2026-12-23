@@ -6,7 +6,7 @@ The name is the test: if something doesn't belong in an app called Lull, it
 doesn't go in.
 
 > [!NOTE]
-> Lull is young. It can't search a whole folder or show images yet.
+> Lull is young. It can't show images yet.
 
 ## What works
 
@@ -16,6 +16,7 @@ doesn't go in.
 - **Your theme:** all colors come from your GTK theme.
 - **Links:** follow them to headings, other notes and the web, and come back. Lull
   suggests notes and headings while you type one.
+- **Search** in all notes of the vault, as you type.
 - **Lists, checkboxes, quotes and callouts** such as `[!NOTE]`.
 - **Tables** with lined-up columns, and **code blocks** with syntax highlighting.
 - **A side panel** with the open notes, and the files of the folder as text you can edit.
@@ -66,6 +67,7 @@ The usual vim keys work. These are worth knowing:
 | `Ctrl+^` or `Ctrl+6` | go to the note you were in before, and back |
 | `\` | open the panel, or go to it. In the panel: close it |
 | `Ctrl+\` | open the panel with the open notes |
+| `Ctrl+/` | search all notes in the vault |
 | `Ctrl+H` `Ctrl+L` | go to the note, or to the open panel |
 | `Ctrl+=` `Ctrl+-` `Ctrl+0` | bigger, smaller or normal text, in the note or the panel |
 
@@ -112,8 +114,12 @@ headings, so `[](pla#` is enough.
 `:vault`. Before you type anything, `↓` or `Tab` goes into the list, and `↑` brings back
 earlier commands.
 
-Search patterns are Python regular expressions, and case-sensitive. Start one with
-`(?i)` to ignore case.
+To fix a command or a search, move with `←` and `→`, `Home` and `End`, or by word with
+`Ctrl+←` and `Ctrl+→`. `Ctrl+Backspace` and `Ctrl+Delete` delete a word.
+
+Search patterns are Python regular expressions. Capital letters only count if you type one:
+`cat` also finds `Cat`, but `Cat` finds nothing else. To search for exactly `cat`, add `\C`
+anywhere, as in `cat\C`. `\c` does the opposite. This goes for every search in Lull.
 
 ## Open notes
 
@@ -137,7 +143,8 @@ is gone, `:w` creates it again.
 The folder Lull is opened in is the vault. Each has its own session: its open notes with
 their cursors and viewing modes, unsaved text, notes without a name, `:width`, `:dim` and
 text sizes. The panel comes back too: open or closed, its width and tab, the open folders
-and the cursor in the Files tab.
+and the cursor in the Files tab, and the last search. So do the earlier commands and
+searches that `↑` goes through.
 
 Lull stores all this a second after you stop typing, and when you close it. Undo history
 and the places `Ctrl+O` goes back to are not kept.
@@ -153,6 +160,27 @@ A second window on the same folder starts empty. It keeps nothing, so it asks ab
 unsaved changes before it closes.
 
 Sessions are in `~/.local/state/lull`. Each unsaved text is a plain file there.
+
+## Searching all notes
+
+`Ctrl+/` opens the Search tab. From the second letter on, it lists the lines that match, below
+the name of their note. Open notes come first, with their unsaved text, and notes without a
+name count too. The patterns are the same as after `/`.
+
+| Key | What it does |
+| --- | --- |
+| `Enter` while typing | stop typing |
+| `Enter` on a line | go to it in its note. The panel stays open |
+| `Enter` on a name | open the note, and stay in the panel |
+| `n` `N` | next or previous match in the list |
+| `Esc` | stop typing, and keep the list |
+| `/` | type a new search |
+| `↑` `↓` while typing | earlier searches |
+
+In the note, `n` and `N` go on with the same search. `Ctrl+O` goes back to where you were, and
+`Ctrl+L` to the list. It stops at 300 lines, and stays as it was found until you search again.
+The session remembers the search and your place in the list, and searches again when you
+come back.
 
 ## The files
 
@@ -236,7 +264,8 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `command_line.py` | the `:` line |
 | `completions.py` | what the `:` line suggests |
 | `search.py` | search |
-| `typed_line.py` | the editing keys those two lines share |
+| `pattern.py` | what a typed search means |
+| `typed_line.py` | the text and caret of those two lines |
 | `suggestions.py` | the list of suggestions |
 | `links.py` | where links lead, and what is suggested for them |
 | `files.py` | names, reading and writing of notes |
@@ -244,6 +273,8 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `list_tab.py` | what the tabs share |
 | `explorer.py` | the Files tab |
 | `open_notes.py` | the Open tab |
+| `search_tab.py` | the Search tab |
+| `vault_search.py` | searches all notes, in small steps |
 | `line_origins.py` | remembers which file each of its lines stands for |
 | `file_changes.py` | turns the edited list into changes on disk |
 

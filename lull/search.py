@@ -10,7 +10,8 @@ from bisect import bisect_left, bisect_right
 
 from gi.repository import Gdk, GLib
 
-from lull.typed_line import edit, is_escape
+from lull.pattern import compile_pattern
+from lull.typed_line import CHANGED, ENDED, MOVED, TypedLine, is_escape
 
 
 class Search:
@@ -35,7 +36,7 @@ class Search:
 
         self.typing = False
         self._view.set_typing_below(False)
-        self._typed = ""
+        self._line = TypedLine()
         self._typed_backward = False
         self._found = True
         self._history = memory.searches
@@ -50,15 +51,19 @@ class Search:
     @property
     def status(self):
         """What is being typed, and a remark about it."""
-        line = ("?" if self._typed_backward else "/") + self._typed
+        line = ("?" if self._typed_backward else "/") + self._line.text
         return line, "" if self._found else "no match"
+
+    @property
+    def after_caret(self):
+        return self._line.after_caret
 
     # --- typing a search
 
     def begin(self, backward):
         self.typing = True
         self._view.set_typing_below(True)
-        self._typed = ""
+        self._line.set("")
         self._typed_backward = backward
         self._found = True
         self._history_place = len(self._history)
@@ -80,21 +85,24 @@ class Search:
         elif keyval in (Gdk.KEY_Up, Gdk.KEY_Down):
             self._recall(-1 if keyval == Gdk.KEY_Up else 1)
         else:
-            typed = edit(self._typed, keyval, char, ctrl)
-            if typed is None:
+            done = self._line.key(keyval, char, ctrl)
+            if done == ENDED:
                 self._cancel()
-            elif typed != self._typed:
-                self._change(typed)
+            elif done == CHANGED:
+                self._change()
+            elif done == MOVED:
+                self._on_change()
 
     def _recall(self, step):
         place = self._history_place + step
         if 0 <= place <= len(self._history):
             self._history_place = place
-            self._change([*self._history, ""][place])
+            self._line.set([*self._history, ""][place])
+            self._change()
 
-    def _change(self, typed):
-        self._typed = typed
-        pattern = _compile(typed)
+    def _change(self):
+        typed = self._line.text
+        pattern = compile_pattern(typed)
         if self._before:
             self._before.type(pattern if len(typed) > 1 else None)
         matches = self._highlight(pattern)
@@ -132,13 +140,11 @@ class Search:
     def _accept(self):
         self.typing = False
         self._view.set_typing_below(False)
-        typed = self._typed
+        typed = self._line.text
         self._restore()  # so that vim remembers where the jump started
         if typed:
-            if typed in self._history:
-                self._history.remove(typed)
-            self._history.append(typed)
-            self._memory.pattern = _compile(typed)
+            self._memory.add_search(typed)
+            self._memory.pattern = compile_pattern(typed)
         # Like vim, an empty search repeats the last one.
         self._memory.backward = self._typed_backward
         self.repeat()
@@ -175,6 +181,11 @@ class Search:
                     count += 1  # the first match back is this very word
                 self.repeat(count=count)
                 return
+
+    def show_matches(self):
+        """Show those of the last search, which may be from the panel. Returns their
+        offsets."""
+        return self._highlight(self._memory.pattern)
 
     def clear(self):
         """Hide the matches. n and N still know what to look for."""
@@ -224,16 +235,6 @@ class Search:
 
     def _scroll(self):
         self._view.scroll_to_mark(self._buffer.get_insert(), 0.15, False, 0, 0)
-
-
-def _compile(typed):
-    """A half-typed pattern such as "foo(" is searched for as plain text."""
-    if not typed:
-        return None
-    try:
-        return re.compile(typed, re.MULTILINE)
-    except re.error:
-        return re.compile(re.escape(typed))
 
 
 def _next(matches, offset, backward):

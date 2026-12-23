@@ -4,23 +4,11 @@
 from gi.repository import Gdk
 
 from lull.list_tab import ListTab
-from lull.suggestions import Suggestion, best
-from lull.vim import Vim
-
-COMMANDS = (
-    Suggestion("q", "q", "close the panel"),
-    Suggestion("wa", "wa", "save all notes"),
-    Suggestion("new", "new", "start an empty note"),
-    Suggestion("noh", "noh", "clear the search highlights"),
-    Suggestion("qa", "qa", "close Lull"),
-    Suggestion("wqa", "wqa", "save all notes and close Lull"),
-    Suggestion("qa!", "qa!", "close Lull and drop all changes"),
-)
 
 
 class OpenNotes(ListTab):
     """window has say, show_status, open_notes, note, go_to_note, close_note, save_note,
-    save_all, start_note, folder, close_panel, quit and quit_anyway."""
+    folder, and what ListTab._read_only_vim needs."""
 
     name = "Open"
 
@@ -31,29 +19,11 @@ class OpenNotes(ListTab):
         view = self.view
         view.set_editable(False)
         view.unsaved_rows = self._unsaved_rows
-        self._vim = Vim(
-            view,
-            {
-                "q": lambda _: window.close_panel(),
-                "q!": lambda _: window.close_panel(),
-                "new": window.start_note,
-                "wa": lambda _: window.save_all(),
-                "wqa": lambda _: window.save_all() and window.quit(),
-                "xa": lambda _: window.save_all() and window.quit(),
-                "qa": lambda _: window.quit(),
-                "qa!": lambda _: window.quit_anyway(),
-            },
-            window.show_status,
-            set_raw_anchor=lambda _mark: None,
-            colors=looks.matches,
+        self._vim = self._read_only_vim(
+            looks,
+            suggestion_list,
             follow=self._enter,
-            back=lambda: False,
-            reveal=lambda _everything: None,
-            refuse=lambda: window.say("not here: Enter goes to a note, dd closes it"),
-            forward=lambda: False,
-            suggestion_list=suggestion_list,
-            complete=lambda typed: best(COMMANDS, typed, anywhere=False),
-            mappings={"\\": window.close_panel},
+            refusal="not here: Enter goes to a note, dd closes it",
         )
 
     @property
@@ -110,7 +80,7 @@ class OpenNotes(ListTab):
         column = self._cursor_column() if here in self._notes else 0
         self._notes = list(notes)  # a copy, because the window changes its own
         buffer = self._buffer
-        parts = [(note.title, self._place(note)) for note in notes]
+        parts = [(note.title, self._folder_of(note.path)) for note in notes]
         texts = [f"{title}  {place}" if place else title for title, place in parts]
         texts = [text.replace("\n", " ") for text in texts]  # one line for each
         text = "\n".join(texts)
@@ -131,19 +101,6 @@ class OpenNotes(ListTab):
         where.forward_chars(min(column, max(0, len(texts[row]) - 1)))
         buffer.place_cursor(where)
         self._scroll_to_cursor()
-
-    def _place(self, note):
-        """The folder a note is in, unless it is the one Lull was opened in."""
-        root = self._window.folder
-        if not note.path or note.path.parent == root:
-            return ""
-        folder = note.path.parent
-        inside = root in folder.parents
-        return str(folder.relative_to(root) if inside else folder)
-
-    def _cursor_column(self):
-        cursor = self._buffer.get_insert()
-        return self._buffer.get_iter_at_mark(cursor).get_line_offset()
 
     def _unsaved_rows(self):
         return {row for row, note in enumerate(self._notes) if note.modified}

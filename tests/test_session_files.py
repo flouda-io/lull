@@ -17,6 +17,8 @@ from lull.session_files import (
     StoredFiles,
     StoredNote,
     StoredPanel,
+    StoredSearch,
+    StoredTyped,
     known_vaults,
 )
 
@@ -35,7 +37,9 @@ class Sessions(unittest.TestCase):
             StoredNote(NAMED, self.vault / "ä b.md", 0, "source", "abc", False),
         ]
         files = StoredFiles([self.vault / "work"], self.vault / "work" / "ö.md")
-        self.panel = StoredPanel(True, "Files", files)
+        search = StoredSearch("cat|dog", None, self.vault / "ö.md", 12)
+        self.panel = StoredPanel(True, "Files", files, search)
+        self.typed = StoredTyped(["w", "e çay"], ["cat|dog"])
 
     def open(self, vault=None):
         files = SessionFiles(vault or self.vault, self.root / "state")
@@ -44,7 +48,10 @@ class Sessions(unittest.TestCase):
 
     def store_and_reopen(self):
         files = self.open()
-        files.store(Stored(self.notes, SETTINGS, self.panel), {NAMELESS: "häl\r\nlo\n"})
+        files.store(
+            Stored(self.notes, SETTINGS, self.panel, self.typed),
+            {NAMELESS: "häl\r\nlo\n"},
+        )
         files.close()
         return self.open()
 
@@ -53,19 +60,30 @@ class Sessions(unittest.TestCase):
 
     def test_comes_back_as_it_was(self):
         files = self.store_and_reopen()
-        self.assertEqual(files.load(), Stored(self.notes, SETTINGS, self.panel))
+        self.assertEqual(
+            files.load(), Stored(self.notes, SETTINGS, self.panel, self.typed)
+        )
         self.assertEqual(files.text(NAMELESS), "häl\r\nlo\n")
 
     def test_panel_that_never_opened(self):
         self.panel = StoredPanel(False, "Open", None)
         self.assertEqual(self.store_and_reopen().load().panel, self.panel)
 
+    def test_panel_from_before_searches_were_kept(self):
+        files = self.store_and_reopen()
+        found = json.loads((files.place / "session.json").read_text())
+        del found["panel"]["search"]
+        (files.place / "session.json").write_text(json.dumps(found))
+        self.assertEqual(files.load().panel, self.panel._replace(search=None))
+
     def test_session_from_before_the_panel_was_kept(self):
         files = self.store_and_reopen()
         found = json.loads((files.place / "session.json").read_text())
         del found["panel"]
+        del found["typed"]
         (files.place / "session.json").write_text(json.dumps(found))
-        self.assertIsNone(files.load().panel)
+        stored = files.load()
+        self.assertEqual((stored.panel, stored.typed), (None, None))
 
     def test_only_one_window_has_it(self):
         self.open()
@@ -111,7 +129,7 @@ class Sessions(unittest.TestCase):
     def test_id_can_not_lead_elsewhere(self):
         self.notes = [self.notes[0]._replace(id="../../secret")]
         files = self.open()
-        files.store(Stored(self.notes, SETTINGS, self.panel), {})
+        files.store(Stored(self.notes, SETTINGS, self.panel, self.typed), {})
         with self.assertRaises(Broken):
             files.load()
 

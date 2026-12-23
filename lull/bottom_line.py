@@ -11,9 +11,10 @@ class BottomLine:
     def __init__(self, on_mode_click):
         self._text = Gtk.Label(ellipsize=Pango.EllipsizeMode.START)
         self._caret = Caret()
+        self._rest = Gtk.Label(ellipsize=Pango.EllipsizeMode.END)  # after the caret
         self._remark = Gtk.Label(margin_start=18)
         self._left = Gtk.Box()
-        for part in (self._text, self._caret, self._remark):
+        for part in (self._text, self._caret, self._rest, self._remark):
             self._left.append(part)
 
         # A long path loses its start, not the name of the note.
@@ -41,8 +42,12 @@ class BottomLine:
     def set_caret_color(self, color):
         self._caret.color = color
 
-    def show(self, text, remark, typing):
-        self._text.set_label(text)
+    def show(self, text, remark, typing, after_caret=0):
+        """after_caret is how many letters of the text come after the caret."""
+        caret = len(text) - after_caret
+        self._text.set_label(text[:caret])
+        self._rest.set_label(text[caret:])
+        self._rest.set_visible(bool(after_caret))
         self._remark.set_label(remark)
         self._caret.set_visible(typing)
         # Full strength while typing there, quiet otherwise.

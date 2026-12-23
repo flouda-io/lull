@@ -6,15 +6,23 @@ import time
 from gi.repository import GLib
 
 from lull.files import fingerprint, read
-from lull.session_files import Broken, InUse, SessionFiles, Stored, StoredNote
+from lull.session_files import (
+    Broken,
+    InUse,
+    SessionFiles,
+    Stored,
+    StoredNote,
+    StoredTyped,
+)
 
 SOON = 1  # seconds after the last change
 LATEST = 10  # seconds after the first one, for who never stops typing
 
 
 class Session:
-    """window has folder, open_notes, new_note, settings, use_settings, panel_state and
-    say. panel is how the last session left the panel, for once the notes are there."""
+    """window has folder, open_notes, new_note, settings, use_settings, panel_state,
+    memory and say. panel is how the last session left the panel, for once the notes
+    are there."""
 
     def __init__(self, window):
         self._window = window
@@ -67,6 +75,8 @@ class Session:
             return self._news
         window.use_settings(stored.settings)
         self.panel = stored.panel
+        if stored.typed:
+            window.memory.change_vault(*stored.typed)
         problems = {}  # the names of the notes that have each
         for one in stored.notes:
             problem = self._restore_note(one)
@@ -164,7 +174,10 @@ class Session:
                 )
             )
         window = self._window
-        self._files.store(Stored(notes, window.settings, window.panel_state), texts)
+        memory = window.memory
+        typed = StoredTyped(list(memory.commands), list(memory.searches))
+        stored = Stored(notes, window.settings, window.panel_state, typed)
+        self._files.store(stored, texts)
 
     def finish(self, dropped=()):
         """Before the window closes. Unsaved changes in dropped are not kept. Returns
