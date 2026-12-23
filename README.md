@@ -96,8 +96,9 @@ Search patterns are Python regular expressions, and case-sensitive. Start one wi
 edit it with the usual vim keys, then `:w` makes the folder look like it. Lull shows
 what will change and asks first, unless you only add new files.
 
-It closes when you open a note from it. To keep it open while you write, go to the
-note with `Ctrl+H` or a click. Then it stays until you close it. Drag its left edge
+`Enter` on a note opens it and leaves you in the explorer. If the note that is open has
+unsaved changes, Lull asks whether to save or drop them. `Ctrl+H` goes to the note, and
+the explorer stays open until you close it with `\`. Drag its left edge
 to resize it, up to half of the window.
 
 | To | Do this |

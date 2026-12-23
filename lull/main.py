@@ -71,7 +71,6 @@ class Window(Adw.ApplicationWindow):
         self._on_disk = None  # the file as we last read or wrote it
         self._message = ""
         self._explorer = None
-        self._keep_explorer = False  # open, also while working on the note
         # Where followed links came from, and where Ctrl+O came from: (path, offset).
         self._history = []
         self._undone = []
@@ -295,31 +294,29 @@ class Window(Adw.ApplicationWindow):
         self.get_surface().connect("notify::width", on_width)
 
     def _on_focus(self, *_):
-        if self._explorer.visible and self.get_focus() is self._view:
-            self._keep_explorer = True
         self._view.queue_draw()  # only the active side shows its current line
         self._explorer.view.queue_draw()
         self.show_status()
 
-    def leave_explorer(self):
-        """To the note. The explorer closes, unless it was left open before."""
-        if self._keep_explorer:
-            self._view.grab_focus()
-        else:
-            self.close_explorer()
-
     def close_explorer(self):
         self._view.grab_focus()
         self._explorer.widget.set_visible(False)
-        self._keep_explorer = False
 
     @property
     def note_path(self):
         return self._path
 
-    def open_note(self, path):
+    @property
+    def note_changed(self):
+        return self._buffer.get_modified()
+
+    def save_note(self):
+        return self._save()
+
+    def open_note(self, path, force=False):
+        """force drops unsaved changes, but only if the other note can be opened."""
         came_from = (self._path, self._cursor_offset())
-        if not self._switch_to(path):
+        if not self._switch_to(path, force):
             return False
         if came_from[0] not in (None, path):
             self._history.append(came_from)
@@ -433,14 +430,14 @@ class Window(Adw.ApplicationWindow):
             self._show_offset(offset)
         return True
 
-    def _switch_to(self, path):
+    def _switch_to(self, path, force=False):
         if path == self._path:
             return True
         if not path.is_file():
             self.say(f"no such note: {path.name}")
             return False
-        if self._buffer.get_modified():
-            self.say("unsaved changes: :w before opening another note")
+        if self._buffer.get_modified() and not force:
+            self.say("unsaved changes: :w first, or :e! to drop them")
             return False
         return self._open(path)
 

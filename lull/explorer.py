@@ -34,8 +34,8 @@ COMMANDS = (
 
 class Explorer:
     """widget goes into the window. window has what the explorer needs from it:
-    say, show_status, open_note, note_path, files_moved,
-    leave_explorer, close_explorer and quit."""
+    say, show_status, open_note, save_note, note_path,
+    note_changed, files_moved, close_explorer and quit."""
 
     def __init__(self, window, root, colors, scheme, match_colors, suggestion_list):
         self._window = window
@@ -44,8 +44,8 @@ class Explorer:
         self._scroll_later = 0  # waiting for the panel to get its size
         self._shown = {}  # every path in the list as read from disk: is it a folder?
         self._open = set()  # folders whose contents are in the list
-        self._changes = None  # waiting for a yes
-        self._close_after = False
+        self._prompt = ""  # a question in the bottom line
+        self._answers = {}  # the keys that answer it, and what they do
         self._width = WIDTH
         self._grabbed_at = 0  # how far from the edge the mouse holds it
         self._last = ""  # the key before this one
@@ -170,17 +170,17 @@ class Explorer:
     @property
     def ready(self):
         """Can Ctrl+H leave now, or is something being typed or asked?"""
-        return not self._changes and self._vim.ready
+        return not self._answers and self._vim.ready
 
     @property
     def status(self):
-        if self._changes:
-            return "apply these changes? y / n", ""
+        if self._answers:
+            return self._prompt, ""
         return self._vim.status
 
     @property
     def typing(self):
-        return not self._changes and self._vim.typing
+        return not self._answers and self._vim.typing
 
     @property
     def has_changes(self):
@@ -223,11 +223,12 @@ class Explorer:
         ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
         code = Gdk.keyval_to_unicode(keyval)
         char = chr(code) if code else ""
-        if self._changes:
-            if char == "y" and not ctrl:
-                self._apply()
-            elif char in tuple("nq\x1b"):
+        if self._answers:
+            answer = None if ctrl else self._answers.get(char)
+            if answer or char in tuple("nq\x1b"):
                 self._stop_asking()
+            if answer:
+                answer()
             return True
 
         commanding = not (self._vim.typing or self._vim.inserting or ctrl)
@@ -301,13 +302,25 @@ class Explorer:
         if origin is None or origin is UNCLEAR:
             self._window.say("not there yet: :w first")
         elif not self._shown.get(origin, False):
-            if self._window.open_note(origin):
-                self._window.leave_explorer()
+            self._open_note(origin)
         elif self._is_open(row):
             self._close(row)
         else:
             self._open_folder(row)
         return True
+
+    def _open_note(self, path):
+        """The cursor stays here. Ctrl+H goes to the note."""
+        window = self._window
+        if not window.note_changed or path == window.note_path:
+            window.open_note(path)
+            return
+        answers = {"d": lambda: window.open_note(path, force=True)}
+        name, save = "the new note", ""
+        if window.note_path:  # or else it has no name to save it under
+            answers["w"] = lambda: window.save_note() and window.open_note(path)
+            name, save = window.note_path.name, "w save, "
+        self._ask(f"{name} has unsaved changes: {save}d drop, Esc stay", answers)
 
     def _is_open(self, row):
         return self._origins.of[row] in self._open
@@ -455,9 +468,8 @@ class Explorer:
             if close_after:
                 self._window.close_explorer()
             return
-        self._changes, self._close_after = changes, close_after
         if changes.size == len(changes.new):
-            self._apply()  # nothing that is there already changes
+            self._apply(changes, close_after)  # nothing that is there already changes
             return
         lines = changes.describe(self.root)
         if len(lines) > MOST_CHANGES:
@@ -465,16 +477,19 @@ class Explorer:
             lines = [*lines[:MOST_CHANGES], f"and {more} more"]
         self._question.set_label("\n".join(lines))
         self._question.set_visible(True)
+        apply_them = {"y": lambda: self._apply(changes, close_after)}
+        self._ask("apply these changes? y / n", apply_them)
+
+    def _ask(self, prompt, answers):
+        self._prompt, self._answers = prompt, answers
         self._window.show_status()
 
     def _stop_asking(self):
-        self._changes = None
+        self._answers = {}
         self._question.set_visible(False)
         self._window.show_status()
 
-    def _apply(self):
-        changes = self._changes
-        self._stop_asking()
+    def _apply(self, changes, close_after):
         try:
             apply(self.root, changes, _trash)
         except OSError as error:
@@ -484,7 +499,7 @@ class Explorer:
         self._window.files_moved(changes.relocate)
         self._load(changes.targets.get(self._row()))
         self._window.say("done")
-        if self._close_after:
+        if close_after:
             self._window.close_explorer()
 
     def _read_again(self):
