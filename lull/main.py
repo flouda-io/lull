@@ -22,6 +22,7 @@ from lull.colors import (
     theme_colors,
 )
 from lull.completions import complete
+from lull.explorer import Explorer
 from lull.files import note_path, read, write
 from lull.note_view import MARGIN, Caret, NoteView
 from lull.preview import LivePreview
@@ -33,8 +34,9 @@ APP_ID = "net.flouda.Lull"
 # Sizes and spacing only. Every color comes from the user's theme.
 CSS = """
 .status { margin: 6px 12px; }
+.side { border-left: 1px solid alpha(currentColor, 0.1); }
 /* note_view.py draws it instead. */
-.note text selection { background: transparent; color: transparent; }
+.note text selection, .explorer text selection { background: transparent; color: transparent; }
 .suggestions {
   padding: 4px;
   border: 1px solid alpha(currentColor, 0.1);
@@ -43,13 +45,13 @@ CSS = """
   color: @popover_fg_color;
   box-shadow: 0 2px 8px @popover_shade_color;
 }
+label.suggestions { padding: 8px 12px; }
 .suggestions > box { padding: 3px 10px; border-radius: 6px; }
 .suggestions .chosen { background: alpha(currentColor, 0.12); }
 """
 TEXT_SIZE = 1.15  # compared to the desktop's normal text
 COLUMN_WIDTH = 760
 TAB_WIDTH = 4  # in spaces, which is also what the Tab key types
-SELECTION_STRENGTH = 0.3
 
 # A link to a heading that is being typed: [text](#head
 HEADING_LINK = re.compile(r"\]\(#(?P<typed>[^()]+)$")
@@ -76,6 +78,7 @@ class Window(Adw.ApplicationWindow):
         self._path = None
         self._on_disk = None  # the file as we last read or wrote it
         self._message = ""
+        self._explorer = None
         # Where followed links came from, and where Ctrl+O came from: (path, offset).
         self._history = []
         self._undone = []
@@ -122,7 +125,10 @@ class Window(Adw.ApplicationWindow):
             self._bottom_line.append(part)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        overlay = Gtk.Overlay(child=scroller, vexpand=True)
+        scroller.set_hexpand(True)
+        self._beside = Gtk.Box()  # the note, and what opens at its right
+        self._beside.append(scroller)
+        overlay = Gtk.Overlay(child=self._beside, vexpand=True)
         box.append(overlay)
         box.append(self._bottom_line)
         self.set_content(box)
@@ -138,32 +144,34 @@ class Window(Adw.ApplicationWindow):
         monospace = _font_family(font)
         highlighter = CodeHighlighter(scheme)
         self._preview = LivePreview(view, colors, monospace, highlighter.highlight)
-        view.colors = colors
-        selected = faded(colors["selection"], SELECTION_STRENGTH)
-        view.highlight_colors = {
-            "selection": selected,
-            "block": selected,
-            "yank": faded(colors["accent"], 0.25),
-        }
+        view.set_colors(colors)
         self._caret.color = colors["accent"]
         view.preview = self._preview
+        match_colors = {
+            "match": {"background_rgba": faded(colors["accent"], 0.25)},
+            "current": {
+                "foreground_rgba": colors["background"],
+                "background_rgba": colors["accent"],
+            },
+        }
+        suggestion_list = SuggestionList(overlay, at_bottom=True)
         self._vim = Vim(
             view,
             {
                 "w": self._save,
                 "w!": lambda name: self._save(name, force=True),
-                "wq": lambda name: self._save(name) and self._quit(),
-                "x": lambda name: self._save(name) and self._quit(),
+                "wq": lambda name: self._save(name) and self.quit(),
+                "x": lambda name: self._save(name) and self.quit(),
                 "e": self._edit,
                 "e!": lambda name: self._edit(name, force=True),
-                "q": lambda _: self._quit(),
-                "q!": lambda _: self._quit(force=True),
+                "q": lambda _: self.quit(),
+                "q!": lambda _: self.quit(force=True),
                 # The same for now, with only one note open.
                 "wa": lambda _: self._save(),
-                "wqa": lambda _: self._save() and self._quit(),
-                "xa": lambda _: self._save() and self._quit(),
-                "qa": lambda _: self._quit(),
-                "qa!": lambda _: self._quit(force=True),
+                "wqa": lambda _: self._save() and self.quit(),
+                "xa": lambda _: self._save() and self.quit(),
+                "qa": lambda _: self.quit(),
+                "qa!": lambda _: self.quit(force=True),
                 "normal": lambda _: self._set_mode("normal"),
                 "read-only": lambda _: self._set_mode("read-only"),
                 "readonly": lambda _: self._set_mode("read-only"),
@@ -172,23 +180,23 @@ class Window(Adw.ApplicationWindow):
                 "hide": lambda _: self._preview.set_hide_marks(True),
                 "dim": lambda _: self._preview.set_hide_marks(False),
             },
-            self._show_status,
+            self.show_status,
             self._preview.set_raw_anchor,
-            {
-                "match": {"background_rgba": faded(colors["accent"], 0.25)},
-                "current": {
-                    "foreground_rgba": colors["background"],
-                    "background_rgba": colors["accent"],
-                },
-            },
+            match_colors,
             self._follow_link,
             self._go_back,
             self._preview.reveal,
-            lambda: self._say("read-only (:normal to edit)"),
+            lambda: self.say("read-only (:normal to edit)"),
             self._go_forward,
-            SuggestionList(overlay, at_bottom=True),
+            suggestion_list,
             lambda typed: complete(typed, self._folder),
+            {"\\": self._toggle_explorer},
         )
+        self._explorer = Explorer(
+            self, folder, colors, scheme, match_colors, suggestion_list
+        )
+        self._beside.append(self._explorer.widget)
+        self.connect("notify::focus-widget", lambda *_: self.show_status())
 
         self._suggestions = Suggestions(
             view,
@@ -204,7 +212,7 @@ class Window(Adw.ApplicationWindow):
         self.add_controller(keys)
 
         self.connect("close-request", self._on_close)
-        self._show_status()
+        self.show_status()
         view.grab_focus()
 
     # --- status line
@@ -212,10 +220,12 @@ class Window(Adw.ApplicationWindow):
     def _before_key(self, _controller, keyval, _keycode, state):
         self._preview.flush()
         if self._message:
-            self._say("")
+            self.say("")
         if state & Gdk.ModifierType.CONTROL_MASK and keyval in ZOOM_KEYS:
             self._change_zoom(ZOOM_KEYS[keyval])
             return True
+        if self._in_explorer:
+            return self._explorer.handle_key(keyval, state)
         if self._suggestions.handle_key(keyval, state):
             return True
         return self._vim.handle_key(keyval, state)
@@ -225,7 +235,7 @@ class Window(Adw.ApplicationWindow):
     def _change_zoom(self, step):
         self._zoom = max(-4, min(self._zoom + step, 15)) if step else 0
         self._apply_zoom()
-        self._say(f"text size {100 + self._zoom * 10}%")
+        self.say(f"text size {100 + self._zoom * 10}%")
 
     def _apply_zoom(self):
         factor = 1 + self._zoom / 10
@@ -236,15 +246,16 @@ class Window(Adw.ApplicationWindow):
 
     # --- messages
 
-    def _say(self, message):
+    def say(self, message):
         self._message = message
-        self._show_status()
+        self.show_status()
 
-    def _show_status(self):
+    def show_status(self):
         if self._message:
             text, remark, typing = self._message, "", False
         else:
-            (text, remark), typing = self._vim.status, self._vim.typing
+            active = self._explorer if self._in_explorer else self._vim
+            (text, remark), typing = active.status, active.typing
         self._status.set_label(text)
         self._remark.set_label(remark)
         self._caret.set_visible(typing)
@@ -253,6 +264,43 @@ class Window(Adw.ApplicationWindow):
             self._bottom_line.remove_css_class("dim-label")
         else:
             self._bottom_line.add_css_class("dim-label")
+
+    # --- the explorer
+
+    @property
+    def _in_explorer(self):
+        return self._explorer is not None and self.get_focus() is self._explorer.view
+
+    def _toggle_explorer(self):
+        if self._explorer.widget.get_visible():
+            self.close_explorer()
+        else:
+            self._explorer.show()
+
+    def close_explorer(self):
+        self._view.grab_focus()
+        self._explorer.widget.set_visible(False)
+
+    @property
+    def note_path(self):
+        return self._path
+
+    def open_note(self, path):
+        came_from = (self._path, self._cursor_offset())
+        if not self._switch_to(path):
+            return False
+        if came_from[0] not in (None, path):
+            self._history.append(came_from)
+            self._undone.clear()
+        return True
+
+    def files_moved(self, relocate):
+        """Keep up with notes that got another name or place."""
+        for places in (self._history, self._undone):
+            places[:] = [(path and relocate(path), at) for path, at in places]
+        if self._path:
+            self._path = relocate(self._path)
+            self.set_title(self._path.name)
 
     # --- the file
 
@@ -263,14 +311,14 @@ class Window(Adw.ApplicationWindow):
             data = read(path)
             text = data.decode() if data is not None else ""
         except OSError as error:
-            self._say(f"can't open {path.name}: {error.strerror}")
+            self.say(f"can't open {path.name}: {error.strerror}")
             return False
         except UnicodeDecodeError:
-            self._say(f"can't open {path.name}: not a text file")
+            self.say(f"can't open {path.name}: not a text file")
             return False
         self._show_note(path, text, data)
         if data is None:
-            self._say(f"new note: {path.name}")
+            self.say(f"new note: {path.name}")
         return True
 
     def _show_note(self, path, text, data):
@@ -289,10 +337,10 @@ class Window(Adw.ApplicationWindow):
         """:e opens a note by name. Without one, it reads this note again."""
         path = note_path(self._folder, name) if name else self._path
         if path is None:
-            self._say("open what? :e name")
+            self.say("open what? :e name")
             return
         if self._buffer.get_modified() and not force:
-            self._say("unsaved changes: :w first, or :e! to drop them")
+            self.say("unsaved changes: :w first, or :e! to drop them")
             return
         came_from = (self._path, self._cursor_offset())
         if self._open(path) and came_from[0] not in (None, path):
@@ -311,7 +359,7 @@ class Window(Adw.ApplicationWindow):
             Gtk.UriLauncher.new(target).launch(self, None, None)
             return True
         if re.match(r"[a-z][a-z0-9+.-]*:", target, re.IGNORECASE):
-            self._say(f"not opened: {target}")
+            self.say(f"not opened: {target}")
             return True
 
         name, _, anchor = target.partition("#")
@@ -328,7 +376,7 @@ class Window(Adw.ApplicationWindow):
             after = came_from[1] if path == came_from[0] else 0
             offset = self._preview.find_heading(unquote(anchor), link.text, after)
             if offset is None:
-                self._say(f"no heading for {link.text or anchor}")
+                self.say(f"no heading for {link.text or anchor}")
             else:
                 self._show_offset(offset)
         return True
@@ -355,10 +403,10 @@ class Window(Adw.ApplicationWindow):
         if path == self._path:
             return True
         if not path.is_file():
-            self._say(f"no such note: {path.name}")
+            self.say(f"no such note: {path.name}")
             return False
         if self._buffer.get_modified():
-            self._say("unsaved changes: :w before opening another note")
+            self.say("unsaved changes: :w before opening another note")
             return False
         return self._open(path)
 
@@ -383,7 +431,7 @@ class Window(Adw.ApplicationWindow):
     def _retab(self):
         """Turn the tabs a note already has into spaces. One undo brings them back."""
         if not self._view.get_editable():
-            self._say("read-only (:normal to edit)")
+            self.say("read-only (:normal to edit)")
             return
         text = self._buffer.get_text(*self._buffer.get_bounds(), True)
         tabs = [match.start() for match in re.finditer("\t", text)]
@@ -397,7 +445,7 @@ class Window(Adw.ApplicationWindow):
             self._buffer.delete(start, end)
             self._buffer.insert(start, " " * (TAB_WIDTH - column % TAB_WIDTH))
         self._buffer.end_user_action()
-        self._say(f"tabs replaced: {len(tabs)}")
+        self.say(f"tabs replaced: {len(tabs)}")
 
     # --- saving and closing
 
@@ -405,24 +453,24 @@ class Window(Adw.ApplicationWindow):
         """:w, or :w name. That names a new note, or saves a copy of another one."""
         path = note_path(self._folder, name) if name else self._path
         if path is None:
-            self._say("this note has no name yet: :w name")
+            self.say("this note has no name yet: :w name")
             return False
         known = self._on_disk if path == self._path else None
         try:
             there = read(path)
             if not force and there is not None and there != known:
                 why = "already exists" if known is None else "changed on disk"
-                self._say(f"not saved: {path.name} {why} (:w! overwrites it)")
+                self.say(f"not saved: {path.name} {why} (:w! overwrites it)")
                 return False
             start, end = self._buffer.get_bounds()
             # True: include hidden characters. Leaving them out would lose text.
             data = self._buffer.get_text(start, end, True).encode()
             write(path, data)
         except OSError as error:
-            self._say(f"not saved: {error.strerror}")
+            self.say(f"not saved: {error.strerror}")
             return False
         if self._path not in (None, path):
-            self._say(f"copy saved: {path.name}")
+            self.say(f"copy saved: {path.name}")
             return True
         if self._path is None:
             for places in (self._history, self._undone):
@@ -430,18 +478,23 @@ class Window(Adw.ApplicationWindow):
         self._path, self._on_disk = path, data
         self.set_title(path.name)
         self._buffer.set_modified(False)
-        self._say(f"saved: {path.name}" if name else "saved")
+        self.say(f"saved: {path.name}" if name else "saved")
         return True
 
-    def _quit(self, force=False):
+    def quit(self, force=False):
         if force:
+            self._explorer.drop_changes()
             self._buffer.set_modified(False)
         # Later, because vim is still busy running this command.
         GLib.idle_add(self.close)
 
     def _on_close(self, _window):
         if self._buffer.get_modified():
-            self._say("unsaved changes: :w to save, :q! to drop them")
+            self.say("unsaved changes: :w to save, :q! to drop them")
+            return True
+        if self._explorer.has_changes:
+            self._explorer.show()
+            self.say("unsaved changes here: :w to apply them, :qa! to drop them")
             return True
         return False
 

@@ -44,6 +44,7 @@ class Vim:
     follow opens links, back and forward move between the places they were used.
     They return False when there is nothing to do.
     suggestion_list shows what complete(typed) returns for a ":" line.
+    mappings are more keys for normal mode: a character to a function.
     reveal(True) must show all hidden text until reveal(False).
     refuse is called for keys that would edit a view that is not editable.
     """
@@ -62,6 +63,7 @@ class Vim:
         forward,
         suggestion_list,
         complete,
+        mappings,
     ):
         self._view = view
         self._commands = commands
@@ -69,6 +71,7 @@ class Vim:
         self._follow = follow
         self._back = back
         self._forward = forward
+        self._mappings = mappings
         self._reveal = reveal
         self._refuse = refuse
         # Yanks go to the clipboard, deleted text stays here. p pastes the newest.
@@ -197,6 +200,9 @@ class Vim:
             if not self._forward():
                 self._send_key(Gdk.KEY_i, ctrl=True)
             return True
+        if char in self._mappings:
+            self._mappings[char]()
+            return True
         if char == ":":
             self._command_line.begin()
             return True
@@ -206,6 +212,12 @@ class Vim:
             self._block.paste(after=char == "p")
             return True
         return False
+
+    def cancel(self):
+        """Drop a half-typed command."""
+        self._keys.reset()
+        self._held = ""
+        self._send_key(Gdk.KEY_Escape)
 
     def _would_edit(self, keyval, char, ctrl):
         """For read-only mode. GTK refuses to edit too, but without saying why."""

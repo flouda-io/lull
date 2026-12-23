@@ -29,6 +29,7 @@ FALLBACKS = {
     "code": ("warning_color",),
     "bold": ("view_fg_color", "window_fg_color"),
     "bullet": ("view_fg_color", "window_fg_color"),
+    "folder": ("warning_color",),  # in the explorer
     # Callouts:
     "note": ("success_color",),
     "tip": ("accent_color", "accent_bg_color"),

@@ -6,11 +6,15 @@ import re
 from pathlib import Path
 
 
+def has_ending(name):
+    """Such as "plan.md" or "photo.png", but not "version 1.2"."""
+    return re.search(r"\.[A-Za-z]\w*$", name) is not None
+
+
 def note_path(folder, name):
     """The file that a name such as "ideas" or "../work/plan.md" means."""
     path = (folder / Path(name).expanduser()).resolve()
-    has_ending = re.search(r"\.[A-Za-z]\w*$", path.name)  # unlike "version 1.2"
-    if has_ending or path.exists():
+    if has_ending(path.name) or path.exists():
         return path
     return path.with_name(f"{path.name}.md")
 

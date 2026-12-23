@@ -13,11 +13,11 @@ HIGHLIGHT_REACH = 6  # how far the current line sticks out beside the text
 HIGHLIGHT_RADIUS = 6
 ROW_SPACE = 14  # above a table row that has a line above it
 ROW_LINE = 5  # where in that space the line goes: letters need less room above it
+SELECTION_STRENGTH = 0.3
 
 
 class NoteView(GtkSource.View):
-    """preview is set once the LivePreview exists, colors and highlight_colors come
-    with it."""
+    """preview is set once the LivePreview exists, set_colors must come before it."""
 
     preview = None
     colors = None
@@ -38,6 +38,15 @@ class NoteView(GtkSource.View):
         click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         click.connect("pressed", self._on_click)
         self.add_controller(click)
+
+    def set_colors(self, colors):
+        self.colors = colors
+        selected = faded(colors["selection"], SELECTION_STRENGTH)
+        self.highlight_colors = {
+            "selection": selected,
+            "block": selected,
+            "yank": faded(colors["accent"], 0.25),
+        }
 
     # --- the caret
 

@@ -57,6 +57,7 @@ The usual vim keys work. These are worth knowing:
 | `y` | copy, to the system clipboard too |
 | `p` | paste what was copied or deleted last |
 | `Ctrl+Shift+C` | copy the selection in any mode |
+| `\` | open or close the explorer |
 | `Ctrl+=` `Ctrl+-` `Ctrl+0` | bigger, smaller or normal text |
 
 | Command | What it does |
@@ -87,6 +88,24 @@ no list open, `↑` and `↓` bring back earlier commands.
 Search patterns are Python regular expressions, and case-sensitive. Start one with
 `(?i)` to ignore case.
 
+## The explorer
+
+`\` opens the files of the folder at the right. The list is text: edit it with the
+usual vim keys, then `:w` makes the folder look like it. Lull shows what will change
+and asks first, unless you only add new files.
+
+| To | Do this |
+| --- | --- |
+| open a note or folder, or close a folder | `Enter` |
+| rename | change the line |
+| move | `dd`, then `p` where it should go. `>>` and `<<` move it in or out of a folder |
+| copy | `yy` and `p`, then change the name |
+| create | `o` and a name. End it with `/` for a folder |
+| delete | `dd`. It goes to the trash |
+| drop the changes | `:e!` |
+
+Hidden files are not listed. Opening or closing a folder clears the undo history.
+
 ## Colors
 
 Lull picks fitting colors from your theme. To choose your own, define any of these
@@ -100,6 +119,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | For | Names, each starting with `lull_` |
 | --- | --- |
 | The page | `background` `text` `accent` `selection` |
+| The explorer | `folder` |
 | Headings | `h1` `h2` `h3` `h4` `h5` `h6` |
 | Text | `bold` `bullet` `code` `link` `target` (a link's address) |
 | Callouts, such as `[!NOTE]` | `note` `tip` `important` `warning` `caution` |
@@ -131,6 +151,15 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `typed_line.py` | the editing keys those two lines share |
 | `suggestions.py` | the list of suggestions, and when links get one |
 | `files.py` | names, reading and writing of notes |
+| `explorer.py` | the list of files beside the note |
+| `line_origins.py` | remembers which file each of its lines stands for |
+| `file_changes.py` | turns the edited list into changes on disk |
+
+The part that moves files has tests, which only touch a temporary folder:
+
+```bash
+python -m unittest tests/test_file_changes.py
+```
 
 ## Not planned
 
