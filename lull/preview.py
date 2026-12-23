@@ -51,7 +51,7 @@ class LivePreview:
         self._view = view
         self._highlight = highlight
         self._buffer = buffer = view.get_buffer()
-        self.mode = "normal"  # or "read-only" or "source"
+        self.mode = "live"  # or "read-only" or "source"
         self.hide_marks = True
         self._revealed = False
 

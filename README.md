@@ -72,11 +72,14 @@ The usual vim keys work. These are worth knowing:
 | `:q!` | quit and drop unsaved changes |
 | `:read-only` | never show the source, and refuse edits |
 | `:source` | show nothing but the plain markdown text |
-| `:normal` | back to normal: source on the cursor's line only |
+| `:live` | how a note starts: source on the cursor's line only |
 | `:dim` | show all markdown syntax |
 | `:hide` | hide it again |
 | `:retab` | turn the tabs in a note into 4 spaces each |
 | `:width 100` | make lines about 100 characters long, until you close Lull. Normal is 120 |
+
+The bottom line shows vim's mode, the note's path and the viewing mode. A dot after the
+path means unsaved changes. Click the viewing mode to go to the next one.
 
 Click below the end of a note, or keep pressing `j`, to write there. Lull adds the
 empty lines in between once you start.
@@ -162,7 +165,8 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `typed_line.py` | the editing keys those two lines share |
 | `suggestions.py` | the list of suggestions, and when links get one |
 | `files.py` | names, reading and writing of notes |
-| `explorer.py` | the list of files over the note |
+| `panel.py` | the side panel: width, edge, showing and hiding |
+| `explorer.py` | the list of files |
 | `line_origins.py` | remembers which file each of its lines stands for |
 | `file_changes.py` | turns the edited list into changes on disk |
 

@@ -25,6 +25,7 @@ from lull.completions import complete
 from lull.explorer import Explorer
 from lull.files import note_path, read, write
 from lull.note_view import MARGIN, Caret, NoteView
+from lull.panel import Panel
 from lull.preview import LivePreview
 from lull.suggestions import Source, Suggestion, SuggestionList, Suggestions
 from lull.vim import Vim
@@ -55,6 +56,7 @@ TEXT_SIZE = 1.15  # compared to the desktop's normal text
 LINE_LENGTH = 120  # in characters, roughly, since letters differ in width
 LETTER_WIDTH = 7.9  # the average in pixels, at the normal text size
 TAB_WIDTH = 4  # in spaces, which is also what the Tab key types
+VIEWING_MODES = ("live", "read-only", "source")
 
 # A link to a heading that is being typed: [text](#head
 HEADING_LINK = re.compile(r"\]\(#(?P<typed>[^()]+)$")
@@ -70,7 +72,7 @@ class Window(Adw.ApplicationWindow):
         self._path = None
         self._on_disk = None  # the file as we last read or wrote it
         self._message = ""
-        self._explorer = None
+        self._panel = Panel()
         # Where followed links came from, and where Ctrl+O came from: (path, offset).
         self._history = []
         self._undone = []
@@ -103,11 +105,29 @@ class Window(Adw.ApplicationWindow):
         self._status = Gtk.Label(ellipsize=Pango.EllipsizeMode.START)
         self._caret = Caret()
         self._remark = Gtk.Label(margin_start=18)
-        self._bottom_line = Gtk.Box()
-        self._bottom_line.add_css_class("status")
-        self._mode = Gtk.Label(hexpand=True, halign=Gtk.Align.END)
-        for part in (self._status, self._caret, self._remark, self._mode):
-            self._bottom_line.append(part)
+        self._typing_line = Gtk.Box()
+        for part in (self._status, self._caret, self._remark):
+            self._typing_line.append(part)
+        # A long path loses its start, not the name of the note.
+        self._path_label = Gtk.Label(ellipsize=Pango.EllipsizeMode.START)
+        self._dot = Gtk.Label(label="•", margin_start=6, visible=False)
+        self._buffer.connect("modified-changed", self._on_modified)
+        path_line = Gtk.Box(margin_start=24, margin_end=24)
+        path_line.append(self._path_label)
+        path_line.append(self._dot)
+        path_line.add_css_class("dim-label")
+        self._mode = Gtk.Label(label="live")
+        self._mode.add_css_class("dim-label")
+        self._mode.set_cursor_from_name("pointer")
+        click = Gtk.GestureClick()
+        click.connect("pressed", self._next_mode)
+        self._mode.add_controller(click)
+        # The path is what gives way when the line at the left gets long.
+        bottom_line = Gtk.CenterBox(shrink_center_last=False)
+        bottom_line.set_start_widget(self._typing_line)
+        bottom_line.set_center_widget(path_line)
+        bottom_line.set_end_widget(self._mode)
+        bottom_line.add_css_class("status")
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         # As much room above the note as the bottom line takes below it. An empty line
@@ -115,12 +135,11 @@ class Window(Adw.ApplicationWindow):
         above = Gtk.Label(label=" ")
         above.add_css_class("status")
         box.append(above)
-        # The explorer lies over the note, so that the text never moves for it. It has
-        # its own overlay, below the one for suggestions.
+        # The panel has its own overlay, below the one for suggestions.
         note_area = Gtk.Overlay(child=scroller)
         overlay = Gtk.Overlay(child=note_area, vexpand=True)
         box.append(overlay)
-        box.append(self._bottom_line)
+        box.append(bottom_line)
         self.set_content(box)
 
         colors = theme_colors(view)
@@ -162,7 +181,7 @@ class Window(Adw.ApplicationWindow):
                 "xa": lambda _: self._save() and self.quit(),
                 "qa": lambda _: self.quit(),
                 "qa!": lambda _: self.quit(force=True),
-                "normal": lambda _: self._set_mode("normal"),
+                "live": lambda _: self._set_mode("live"),
                 "read-only": lambda _: self._set_mode("read-only"),
                 "readonly": lambda _: self._set_mode("read-only"),
                 "source": lambda _: self._set_mode("source"),
@@ -177,16 +196,17 @@ class Window(Adw.ApplicationWindow):
             self._follow_link,
             self._go_back,
             self._preview.reveal,
-            lambda: self.say("read-only (:normal to edit)"),
+            lambda: self.say("read-only (:live to edit)"),
             self._go_forward,
             suggestion_list,
             lambda typed: complete(typed, self._folder),
-            {"\\": self._explorer_key},
+            {"\\": self._panel.show},
         )
         self._explorer = Explorer(
             self, folder, colors, scheme, match_colors, suggestion_list
         )
-        note_area.add_overlay(self._explorer.widget)
+        self._panel.add(self._explorer)
+        note_area.add_overlay(self._panel.widget)
         self.connect("notify::focus-widget", self._on_focus)
         self.connect("realize", self._on_realize)
 
@@ -218,8 +238,8 @@ class Window(Adw.ApplicationWindow):
             return True
         if state & Gdk.ModifierType.CONTROL_MASK and self._change_side(keyval):
             return True
-        if self._in_explorer:
-            return self._explorer.handle_key(keyval, state)
+        if self._in_panel:
+            return self._panel.tab.handle_key(keyval, state)
         if self._suggestions.handle_key(keyval, state):
             return True
         return self._vim.handle_key(keyval, state)
@@ -227,7 +247,7 @@ class Window(Adw.ApplicationWindow):
     # --- zoom
 
     def _change_zoom(self, step):
-        zoom = self._explorer.zoom if self._in_explorer else self._zoom
+        zoom = self._panel.tab.zoom if self._in_panel else self._zoom
         zoom.change(step)
         self._set_column_width()
         self.say(f"text size {round(zoom.factor * 100)}%")
@@ -260,51 +280,59 @@ class Window(Adw.ApplicationWindow):
         if self._message:
             text, remark, typing = self._message, "", False
         else:
-            active = self._explorer if self._in_explorer else self._vim
+            active = self._panel.tab if self._in_panel else self._vim
             (text, remark), typing = active.status, active.typing
         self._status.set_label(text)
         self._remark.set_label(remark)
         self._caret.set_visible(typing)
         # Full strength while typing there, quiet otherwise.
         if typing:
-            self._bottom_line.remove_css_class("dim-label")
+            self._typing_line.remove_css_class("dim-label")
         else:
-            self._bottom_line.add_css_class("dim-label")
+            self._typing_line.add_css_class("dim-label")
 
-    # --- the explorer
+    def _show_path(self):
+        path = self._path
+        self.set_title(path.name if path else "new note")
+        if path and self._folder in path.parents:
+            path = path.relative_to(self._folder)
+        self._path_label.set_label(str(path or "new note"))
+
+    def _on_modified(self, buffer):
+        self._dot.set_visible(buffer.get_modified())
+
+    # --- the panel
 
     @property
-    def _in_explorer(self):
-        return self._explorer is not None and self.get_focus() is self._explorer.view
-
-    def _explorer_key(self):
-        self._explorer.show()  # or only go there, if it is open already
+    def _in_panel(self):
+        tab = self._panel.tab
+        return tab is not None and self.get_focus() is tab.view
 
     def _change_side(self, keyval):
         """Ctrl+H and Ctrl+L, while vim has no other use for them."""
-        active = self._explorer if self._in_explorer else self._vim
+        active = self._panel.tab if self._in_panel else self._vim
         if keyval not in (Gdk.KEY_h, Gdk.KEY_l) or not active.ready:
             return False
         if keyval == Gdk.KEY_h:
             self._view.grab_focus()
-        elif self._explorer.visible:
-            self._explorer.show()
+        elif self._panel.visible:
+            self._panel.show()
         return True
 
     def _on_realize(self, _window):
         def on_width(*_):
-            GLib.idle_add(self._explorer.fit)  # once everything has its new size
+            GLib.idle_add(self._panel.fit)  # once everything has its new size
 
         self.get_surface().connect("notify::width", on_width)
 
     def _on_focus(self, *_):
         self._view.queue_draw()  # only the active side shows its current line
-        self._explorer.view.queue_draw()
+        self._panel.tab.view.queue_draw()
         self.show_status()
 
-    def close_explorer(self):
+    def close_panel(self):
         self._view.grab_focus()
-        self._explorer.widget.set_visible(False)
+        self._panel.hide()
 
     @property
     def note_path(self):
@@ -333,7 +361,7 @@ class Window(Adw.ApplicationWindow):
             places[:] = [(path and relocate(path), at) for path, at in places]
         if self._path:
             self._path = relocate(self._path)
-            self.set_title(self._path.name)
+            self._show_path()
 
     # --- the file
 
@@ -359,14 +387,13 @@ class Window(Adw.ApplicationWindow):
         for places in (self._history, self._undone):
             places[:] = [place for place in places if place[0]]
         self._path, self._on_disk = path, data
-        self.set_title(path.name if path else "new note")
+        self._show_path()
         self._buffer.begin_irreversible_action()
         self._buffer.set_text(text)
         self._buffer.end_irreversible_action()
         self._buffer.set_modified(False)
         self._buffer.place_cursor(self._buffer.get_start_iter())
-        if self._explorer:
-            self._explorer.refresh()
+        self._panel.refresh()
 
     def _edit(self, name="", force=False):
         """:e opens a note by name. Without one, it reads this note again."""
@@ -461,14 +488,21 @@ class Window(Adw.ApplicationWindow):
     def _set_mode(self, mode):
         self._view.set_editable(mode != "read-only")
         self._preview.set_mode(mode)
-        self._mode.set_label("" if mode == "normal" else mode)
+        self._mode.set_label(mode)
+
+    def _next_mode(self, *_):
+        """A click on the viewing mode. The keyboard stays where it is."""
+        if self._vim.inserting:
+            self._vim.cancel()  # there may be nothing to insert into any more
+        place = VIEWING_MODES.index(self._preview.mode) + 1
+        self._set_mode(VIEWING_MODES[place % len(VIEWING_MODES)])
 
     # --- editing
 
     def _retab(self):
         """Turn the tabs a note already has into spaces. One undo brings them back."""
         if not self._view.get_editable():
-            self.say("read-only (:normal to edit)")
+            self.say("read-only (:live to edit)")
             return
         text = self._buffer.get_text(*self._buffer.get_bounds(), True)
         tabs = [match.start() for match in re.finditer("\t", text)]
@@ -507,16 +541,16 @@ class Window(Adw.ApplicationWindow):
             self.say(f"not saved: {error.strerror}")
             return False
         if self._path not in (None, path):
-            self._explorer.refresh()
+            self._panel.refresh()
             self.say(f"copy saved: {path.name}")
             return True
         if self._path is None:
             for places in (self._history, self._undone):
                 places[:] = [(place[0] or path, place[1]) for place in places]
         self._path, self._on_disk = path, data
-        self.set_title(path.name)
+        self._show_path()
         self._buffer.set_modified(False)
-        self._explorer.refresh()
+        self._panel.refresh()
         self.say(f"saved: {path.name}" if name else "saved")
         return True
 
@@ -532,7 +566,7 @@ class Window(Adw.ApplicationWindow):
             self.say("unsaved changes: :w to save, :q! to drop them")
             return True
         if self._explorer.has_changes:
-            self._explorer.show()
+            self._panel.show()
             self.say("unsaved changes here: :w to apply them, :qa! to drop them")
             return True
         return False

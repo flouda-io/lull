@@ -18,7 +18,7 @@ COMMANDS = (
     Suggestion("e", "e", "read again from disk"),
     Suggestion("e name", "e ", "open or start a note", goes_on=True),
     Suggestion("e!", "e!", "read again and drop changes"),
-    Suggestion("normal", "normal", "source on the cursor's line"),
+    Suggestion("live", "live", "source on the cursor's line"),
     Suggestion("read-only", "read-only", "never the source"),
     Suggestion("source", "source", "only the source"),
     Suggestion("dim", "dim", "show the syntax"),

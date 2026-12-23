@@ -7,10 +7,10 @@ The steps are in order. What is under "Any time" depends on none of them.
 
 ## 0. Fix first
 
-- [ ] **Saving through a symlink.** Opening a symlinked note from the explorer and
+- [x] **Saving through a symlink.** Opening a symlinked note from the explorer and
   saving it replaces the link with a normal file, and the original stays old.
   `write` in `lull/files.py` should resolve the path first.
-- [ ] leave some margin between the top of the notes and lull's top. Match the bottom margin measured from the views end to the lull's bottom border.
+- [x] leave some margin between the top of the notes and lull's top. Match the bottom margin measured from the views end to the lull's bottom border.
 
 ## 1. The side panel
 
@@ -57,7 +57,7 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 | `Ctrl+Shift+F` | open the Search tab |
 | `Ctrl+Shift+H` | open the History tab |
 | `Tab` `Shift+Tab` | next or previous tab, in the panel's normal mode only |
-| `Ctrl+^` | back to the previous note |
+| `Ctrl+^` `Ctrl+6` | back to the previous note |
 
 `Tab` still indents while typing a name, and picks a suggestion in the `:` line.
 `Ctrl+F` stays vim's page down, because `/` already searches the note.
@@ -69,7 +69,7 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 - [ ] Share yanked and deleted text between notes. Part of it is kept per vim now, so
   a block cut in one note would not paste in another.
 - [ ] Undo, cursor and scroll position survive switching notes.
-- [ ] The Open tab, and `Ctrl+^`.
+- [ ] The Open tab, and `Ctrl+^` or `Ctrl+6`.
 - [ ] Show the other open notes in the Files tab with their own color, and the dot for
   unsaved changes on each of them.
 - [ ] `:bd` closes a note. `:wa`, `:qa` and `:wqa` cover all open notes.

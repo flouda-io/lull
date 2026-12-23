@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The list of files, which opens over the right side of the note. It is text that vim
-edits, and :w makes the folder look like it."""
+"""The panel's list of files. It is text that vim edits, and :w makes the folder look
+like it."""
 
 import os
 from pathlib import Path
@@ -16,8 +16,6 @@ from lull.suggestions import Suggestion, best
 from lull.vim import Vim
 from lull.zoom import Zoom
 
-WIDTH, SMALLEST_WIDTH = 300, 160
-EDGE = 8  # how close to the edge the mouse can drag it
 MOST_CHANGES = 12  # to list before applying them
 MOST_SEARCHED = 20000  # files, to stay quick when the folder is huge
 COMMANDS = (
@@ -33,9 +31,8 @@ COMMANDS = (
 
 
 class Explorer:
-    """widget goes into the window. window has what the explorer needs from it:
-    say, show_status, open_note, save_note, note_path,
-    note_changed, files_moved, close_explorer and quit."""
+    """A tab of the panel. window has what the explorer needs from it: say, show_status,
+    open_note, save_note, note_path, note_changed, files_moved, close_panel and quit."""
 
     def __init__(self, window, root, colors, scheme, match_colors, suggestion_list):
         self._window = window
@@ -46,8 +43,6 @@ class Explorer:
         self._open = set()  # folders whose contents are in the list
         self._prompt = ""  # a question in the bottom line
         self._answers = {}  # the keys that answer it, and what they do
-        self._width = WIDTH
-        self._grabbed_at = 0  # how far from the edge the mouse holds it
         self._last = ""  # the key before this one
         self._yanked = False  # was the last thing to paste yanked, or cut?
         self._pasting = ""
@@ -88,12 +83,8 @@ class Explorer:
             visible=False,
         )
         self._question.add_css_class("suggestions")
-        self.widget = Gtk.Overlay(
-            child=scroller, width_request=WIDTH, halign=Gtk.Align.END, visible=False
-        )
-        self.widget.add_css_class("side")
+        self.widget = Gtk.Overlay(child=scroller)
         self.widget.add_overlay(self._question)
-        self._add_edge()
 
         self._vim = Vim(
             view,
@@ -104,7 +95,7 @@ class Explorer:
                 "x": lambda _: self._save(close_after=True),
                 "e": lambda _: self._read_again(),
                 "e!": lambda _: self._load(self._cursor_path()),
-                "q": lambda _: self._window.close_explorer(),
+                "q": lambda _: self._window.close_panel(),
                 "q!": lambda _: self._drop_and_close(),
                 "qa": lambda _: self._window.quit(),
                 "qa!": lambda _: self._window.quit(force=True),
@@ -119,52 +110,13 @@ class Explorer:
             forward=lambda: False,
             suggestion_list=suggestion_list,
             complete=lambda typed: best(COMMANDS, typed, anywhere=False),
-            mappings={"\\": window.close_explorer},
+            mappings={"\\": window.close_panel},
             before_search=_SearchInFolders(self),
         )
         buffer.connect("changed", self._on_changed)
         buffer.connect("end-user-action", self._on_edited)
 
-    def _add_edge(self):
-        """The left edge can be dragged to resize the panel."""
-        edge = Gtk.Box(width_request=EDGE, halign=Gtk.Align.START)
-        edge.set_cursor_from_name("col-resize")
-        drag = Gtk.GestureDrag()
-        drag.connect("drag-begin", self._on_drag_begin)
-        drag.connect("drag-update", self._on_drag)
-        edge.add_controller(drag)
-        self.widget.add_overlay(edge)
-
-    def _on_drag_begin(self, drag, _x, _y):
-        self._grabbed_at = self.widget.get_width() - self._width_at_mouse(drag)
-
-    def _on_drag(self, drag, _x, _y):
-        width = round(self._width_at_mouse(drag) + self._grabbed_at)
-        half = self.widget.get_parent().get_width() // 2
-        self._width = max(SMALLEST_WIDTH, min(width, half))
-        self.fit()
-
-    def fit(self):
-        """Take up to half of the window. In a wider one, the panel gets back the width
-        it was given."""
-        half = self.widget.get_parent().get_width() // 2
-        if half:
-            self.widget.set_size_request(min(self._width, half), -1)
-
-    def _width_at_mouse(self, drag):
-        """From the mouse to the right side. Measured in the parent, because the edge
-        itself moves along."""
-        _, x, y = drag.get_point(None)
-        parent = self.widget.get_parent()
-        mouse = Graphene.Point().init(x, y)
-        _, place = drag.get_widget().compute_point(parent, mouse)
-        return parent.get_width() - place.x
-
-    # --- what the window asks for
-
-    @property
-    def visible(self):
-        return self.widget.get_visible()
+    # --- what the panel and the window ask for
 
     @property
     def ready(self):
@@ -192,9 +144,6 @@ class Explorer:
 
     def show(self):
         """Open where it was left, or at the open note the first time."""
-        self.fit()
-        self.widget.set_visible(True)
-        self.view.grab_focus()
         if not self._loaded:
             note = self._window.note_path
             if note and self.root in note.parents:
@@ -205,8 +154,6 @@ class Explorer:
 
     def refresh(self):
         """Keep up with the disk and with which note is open."""
-        if not self._loaded or not self.visible:
-            return
         if not self.has_changes:
             before = self._texts(), self._origins.of
             self._shown = {}
@@ -465,7 +412,7 @@ class Explorer:
         if not changes.size:
             self._window.say("no changes")
             if close_after:
-                self._window.close_explorer()
+                self._window.close_panel()
             return
         if changes.size == len(changes.new):
             self._apply(changes, close_after)  # nothing that is there already changes
@@ -499,7 +446,7 @@ class Explorer:
         self._load(changes.targets.get(self._row()))
         self._window.say("done")
         if close_after:
-            self._window.close_explorer()
+            self._window.close_panel()
 
     def _read_again(self):
         if self.has_changes:
@@ -513,7 +460,7 @@ class Explorer:
 
     def _drop_and_close(self):
         self.drop_changes()
-        self._window.close_explorer()
+        self._window.close_panel()
 
     # --- lines of the text
 
