@@ -5,9 +5,6 @@ A calm markdown editor for GTK, with vim keys.
 The name is the test: if something doesn't belong in an app called Lull, it
 doesn't go in.
 
-> [!NOTE]
-> Lull is young. It can't paste images yet.
-
 ## What works
 
 - **Live preview:** markdown is styled as you write. Its syntax is hidden, except
@@ -19,7 +16,7 @@ doesn't go in.
 - **Search** in all notes of the vault, as you type.
 - **Lists, checkboxes, quotes and callouts** such as `[!NOTE]`.
 - **Images** from your disk, for a `![](picture.png)` with a line for itself. Lull never
-  loads any from the web.
+  loads any from the web. Pasted ones go into `attachments/` next to the note.
 - **Tables** with lined-up columns that wrap, and **code blocks** with syntax highlighting.
 - **A side panel** with the open notes, and the files of the folder as text you can edit.
   It stays hidden until you ask for it.
@@ -65,8 +62,9 @@ The usual vim keys work. These are worth knowing:
 | `Esc` | clear the search highlights |
 | `Ctrl+V` | visual block |
 | `y` | copy, to the system clipboard too |
-| `p` | paste what was copied or deleted last |
+| `p` | paste what was copied or deleted last, also an image |
 | `Ctrl+Shift+C` | copy the selection in any mode |
+| `Ctrl+Shift+V` | paste the clipboard, also while typing |
 | `Ctrl+^` or `Ctrl+6` | go to the note you were in before, and back |
 | `\` | open the panel, or go to it. In the panel: close it |
 | `Ctrl+\` | open the panel with the open notes |
@@ -312,6 +310,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `table_layout.py` | lines up tables |
 | `table_widths.py` | how wide each column of a table gets |
 | `table_cells.py` | cells that have to be drawn, because a column before the last one wraps |
+| `image_paste.py` | saves a pasted image, and writes its line |
 | `images.py` | finds and loads images, and makes room for them |
 | `text_layout.py` | what those three share |
 | `note_view.py` | draws bullets, checkboxes, rules and quote bars |

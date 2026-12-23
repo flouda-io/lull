@@ -47,6 +47,7 @@ class Vim:
     suggestion_list shows what complete(typed) returns for a ":" line.
     mappings are more keys for normal mode: a character to a function.
     older and newer are for u and Ctrl+R when there is no edit left to undo or redo.
+    paste_image(after) returns False if there is no image in the clipboard.
     before_search can add text before it is searched, see Search.
     memory is what several of these share, so that text cut in one pastes in another.
     reveal(True) must show all hidden text until reveal(False).
@@ -72,6 +73,7 @@ class Vim:
         memory=None,
         older=None,
         newer=None,
+        paste_image=None,
     ):
         self._view = view
         self._commands = commands
@@ -82,6 +84,7 @@ class Vim:
         self._mappings = mappings
         self._older = older
         self._newer = newer
+        self._paste_image = paste_image
         self._reveal = reveal
         self._refuse = refuse
         # Yanks go to the clipboard, deleted text stays here. p pastes the newest.
@@ -166,6 +169,9 @@ class Vim:
         if ctrl and char == "C":
             self._copy_selection()
             return True
+        if ctrl and char == "V" and self._paste_image:
+            self._paste_anywhere()
+            return True
         if self._block.active or (self._bar and not self._in_visual):
             self._keys.reset()
         elif self._keys.feed(char, ctrl, self._in_visual):
@@ -180,6 +186,8 @@ class Vim:
             return True
         if char in tuple(HELD_BACK) and not (ctrl or self._bar or self._block.active):
             self._held = char
+            return True
+        if not ctrl and self._put_image(char):
             return True
         self._flash_yank("" if ctrl else char)
         if char and not ctrl:
@@ -550,6 +558,31 @@ class Vim:
             # True: include hidden characters. It is the source that gets copied.
             self._copy(buffer.get_text(*bounds, True))
             self._flash.show_selection()
+
+    def _paste_anywhere(self):
+        """Ctrl+Shift+V, also while typing. A selection has p for this."""
+        if not self._view.get_editable():
+            self._refuse()
+            return
+        at_rest = self.ready and not (self._bar or self._block.active)
+        if (self.inserting or at_rest) and not self._paste_image():
+            self._view.emit("paste-clipboard")
+
+    def _put_image(self, char):
+        """p and P, if what they would paste is an image."""
+        if char not in ("p", "P") or not self._paste_image:
+            return False
+        if self._bar or self._block.active:
+            return False
+        pending = self._pending
+        newest = self._memory.paste_clipboard and not self._memory.block
+        if pending != CLIPBOARD and (pending or not newest):
+            return False
+        if not self._paste_image(after=char == "p"):
+            return False
+        if pending:
+            self._send_key(Gdk.KEY_Escape)
+        return True
 
     def _copy(self, text):
         value = GObject.Value(str, text)

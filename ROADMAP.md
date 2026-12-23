@@ -143,7 +143,7 @@ is for the edits in between.
 ### Links and images
 
 - [x] Show plain website addresses as links, without `[]()`.
-- [ ] Show images written as `![]()`.
+- [x] Show images written as `![]()`.
 - [ ] Paste images from the clipboard. They go into `attachments/` next to the open
   note, which is created if needed.
 - [ ] Notes with `![]()`. To decide: show the whole note, or only a link to it? mdBook

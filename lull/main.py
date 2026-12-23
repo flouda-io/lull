@@ -25,6 +25,7 @@ from lull.explorer import Explorer
 from lull.files import fingerprint, note_path, read, short, write
 from lull.history import History, Place
 from lull.history_tab import HistoryTab
+from lull.image_paste import ImagePaste
 from lull.links import LinkSuggestions, linked_path
 from lull.note import Note
 from lull.note_view import MARGIN
@@ -142,6 +143,7 @@ class Window(Adw.ApplicationWindow):
             "memory": self.memory,
             "older": self._undo.older,
             "newer": self._undo.newer,
+            "paste_image": ImagePaste(self).start,
         }
 
         self._normal_settings = self.settings
@@ -378,6 +380,10 @@ class Window(Adw.ApplicationWindow):
         self._show_path()
         self._session.touch()
         return problem
+
+    def files_added(self):
+        """Lull made a new file, which may be in sight in the panel."""
+        self._panel.refresh()
 
     # --- the vault
 
