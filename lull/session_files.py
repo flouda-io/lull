@@ -79,6 +79,7 @@ class SessionFiles:
         except OSError:
             self.close()
             raise
+        os.utime(self._lock.fileno())  # for known_vaults()
 
     def close(self):
         self._lock.close()
@@ -138,6 +139,20 @@ class SessionFiles:
 
     def _text_file(self, note_id):
         return self.place / f"{note_id}.md"
+
+
+def known_vaults(state=None):
+    """The folders that have a session, the one opened last first."""
+    found = []
+    for stored in (state or _state_folder()).glob("*/session.json"):
+        try:
+            opened = (stored.parent / "lock").stat().st_mtime_ns
+            folder = Path(json.loads(stored.read_bytes())["folder"])
+        except (OSError, ValueError, TypeError, KeyError):
+            continue  # no use to anyone who is looking for a vault
+        if folder.is_dir():
+            found.append((opened, folder))
+    return [folder for _, folder in sorted(found, reverse=True)]
 
 
 def _state_folder():

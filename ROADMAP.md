@@ -84,7 +84,7 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 - [x] Every directory can be a vault, with its own session, stored in its own place.
   `lull folder` continues its session, or starts one with a new note. `lull note.md` opens
   the note in the session of the directory it is in.
-- [ ] `:vault path` switches to another vault and its session in the same window. The
+- [x] `:vault path` switches to another vault and its session in the same window. The
   old session is stored first, unsaved text included, so there is nothing to ask. The
   `:` line suggests vaults that were open before.
 - [x] Remember what each file looked like on disk, so that restoring unsaved text

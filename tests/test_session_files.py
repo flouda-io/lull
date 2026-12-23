@@ -3,6 +3,7 @@
 python -m unittest tests/test_session_files.py"""
 
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -16,6 +17,7 @@ from lull.session_files import (
     StoredFiles,
     StoredNote,
     StoredPanel,
+    known_vaults,
 )
 
 NAMED = "11111111-1111-4111-8111-111111111111"
@@ -89,6 +91,22 @@ class Sessions(unittest.TestCase):
         self.assertEqual(Path(str(caught.exception)).read_text(), "{ oops")
         files.store(Stored([], SETTINGS, None), {})
         self.assertEqual(len(list(files.place.glob("*.md"))), 1)
+
+    def test_known_vaults(self):
+        others = [self.root / name for name in ("first", "last", "gone")]
+        for number, vault in enumerate([*others, self.vault]):
+            files = self.open(vault)
+            files.store(Stored([], SETTINGS, None), {})
+            os.utime(files.place / "lock", (number, number))
+            if vault.name != "gone":
+                vault.mkdir()
+        (self.root / "state" / "odd").mkdir()
+        (self.root / "state" / "odd" / "session.json").write_text("[]")
+        found = known_vaults(self.root / "state")
+        self.assertEqual(found, [self.vault, others[1], others[0]])
+
+    def test_no_vaults_yet(self):
+        self.assertEqual(known_vaults(self.root / "state"), [])
 
     def test_id_can_not_lead_elsewhere(self):
         self.notes = [self.notes[0]._replace(id="../../secret")]

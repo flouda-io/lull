@@ -21,7 +21,7 @@ from lull.commands import note_commands
 from lull.completions import complete
 from lull.disk_watch import DiskWatch
 from lull.explorer import Explorer
-from lull.files import fingerprint, note_path, read, write
+from lull.files import fingerprint, note_path, read, short, write
 from lull.history import History, Place
 from lull.links import LinkSuggestions, linked_path
 from lull.note import Note
@@ -68,7 +68,7 @@ class Window(Adw.ApplicationWindow):
         """path can be a note that does not exist yet, or None for a nameless one."""
         super().__init__(application=app)
         self.set_default_size(900, 900)
-        self.folder = folder  # where names typed after :e and :w start
+        self.folder = folder  # the vault, and where names typed after :e and :w start
         self.note = None  # the one in sight
         self.open_notes = []  # the one used last comes first
         self._history = History()
@@ -122,13 +122,12 @@ class Window(Adw.ApplicationWindow):
             "memory": VimMemory(),
         }
 
-        news = self._session.restore()
-        self._show(self.open_notes[0] if self.open_notes else self.new_note())
-        if path:
-            self.open_note(path, start=True)
-        if self._session.panel:
-            self._restore_panel(self._session.panel)
-        if news:
+        self._normal_settings = self.settings
+        problem = self._session.open(folder)
+        news = self._begin(path)
+        if problem:
+            self.say(f"nothing is kept here: {problem}")
+        elif news:
             self.say(news)
         self.connect("notify::focus-widget", self._on_focus)
         self.connect("realize", self._on_realize)
@@ -315,6 +314,58 @@ class Window(Adw.ApplicationWindow):
         self._show_path()
         self._session.touch()
 
+    # --- the vault
+
+    def _begin(self, path=None):
+        """Bring back the session, and open a note if there is a path. Returns what
+        there is to say about it, or ""."""
+        news = self._session.restore()
+        self._show(self.open_notes[0] if self.open_notes else self.new_note())
+        if path:
+            self.open_note(path, start=True)
+        if self._session.panel:
+            self._restore_panel(self._session.panel)
+        return news
+
+    def go_to_vault(self, name=""):
+        """:vault goes on in another folder. Without a name, it says which one this is."""
+        if not name:
+            self.say(short(self.folder))
+            return
+        try:
+            folder = (self.folder / Path(name).expanduser()).resolve()
+        except RuntimeError:  # no such ~user
+            folder = None
+        if not folder or not folder.is_dir():
+            self.say(f"no such folder: {name}")
+        elif folder == self.folder:
+            self.say(f"already here: {short(folder)}")
+        else:
+            # Later, because vim is still busy running this command.
+            GLib.idle_add(self._switch_vault, folder)
+
+    def _switch_vault(self, folder):
+        session = Session(self)
+        problem = session.open(folder)
+        if problem:
+            self.say(f"not switched to {short(folder)}: {problem}")
+            return
+        if not self._may_close(switching=True):
+            session.let_go()
+            return
+        self._session.let_go()  # or it could store the new notes as its own
+        self.close_panel()
+        old, self.open_notes = self.open_notes, []
+        self.folder, self._session = folder, session
+        self._history = History()
+        self._files.change_root(folder)
+        self._panel.choose(self._files.name)
+        self.use_settings(self._normal_settings)
+        news = self._begin()
+        for note in old:
+            self._stack.remove(note.widget)
+        self.say(news or short(folder))
+
     # --- the open notes
 
     @property
@@ -359,7 +410,7 @@ class Window(Adw.ApplicationWindow):
         self.open_notes.insert(0, note)
         self._stack.set_visible_child(note.widget)
         (self._panel.tab if in_panel else note).view.grab_focus()
-        if left and left.blank:
+        if left in self.open_notes and left.blank:
             self._forget(left)  # nothing was written there
         self._show_path()
         self._bottom_line.show_unsaved(note.modified)
@@ -621,12 +672,13 @@ class Window(Adw.ApplicationWindow):
     def _on_close(self, _window):
         return not self._leaving and not self._may_close()
 
-    def _may_close(self, dropped=()):
+    def _may_close(self, dropped=(), switching=False):
         """If there are changes that would get lost, show them and say so. Normally the
-        session keeps them all, except changes to the file list."""
+        session keeps them all, except changes to the file list. switching is for when
+        only the vault closes."""
         if self._files.has_changes:
             self._panel.show(self._files)
-            self.say("unsaved changes here: :w to apply them, :qa! to drop them")
+            self.say("unsaved changes here: :w to apply them, :e! to drop them")
             return False
         if self._session.finish(dropped):
             return True
@@ -635,12 +687,13 @@ class Window(Adw.ApplicationWindow):
             if self.note not in notes:
                 self.go_to_note(notes[0])
             self.note.view.grab_focus()
+            drop = (":bd!", ":bd! in each") if switching else (":q!", ":qa!")
             save = ":w to save" if self.note.path else ":w name to save"
             if len(notes) > 1:
                 count = f"{len(notes)} notes have unsaved changes"
-                self.say(f"{count}: :wa to save them, :qa! to drop them")
+                self.say(f"{count}: :wa to save them, {drop[1]} to drop them")
             else:
-                self.say(f"unsaved changes: {save}, :q! to drop them")
+                self.say(f"unsaved changes: {save}, {drop[0]} to drop them")
         return not notes
 
 

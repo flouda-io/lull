@@ -34,6 +34,7 @@ class LinkSuggestions:
         self._window = window
         self._found = []
         self._found_at = None
+        self._found_in = None
 
     def sources(self, note):
         """For the note that the link is typed in."""
@@ -59,8 +60,9 @@ class LinkSuggestions:
         """Every other note: open ones first, then those in the same folder."""
         window = self._window
         now = time.monotonic()
-        if self._found_at is None or now - self._found_at > FRESH:
+        if self._found_in != window.folder or now - self._found_at > FRESH:
             self._found, self._found_at = find_notes(window.folder), now
+            self._found_in = window.folder
         here = note.path.parent if note.path else window.folder
         others = [one.path for one in window.open_notes if one.path]
         beside = [path for path in self._found if path.parent == here]

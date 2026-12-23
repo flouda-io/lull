@@ -97,6 +97,13 @@ class Explorer(ListTab):
         except Problem:
             return True
 
+    def change_root(self, root):
+        """Start over in another folder. show() will read it."""
+        self.root = root
+        self._loaded = False
+        self._left = None
+        self._shown, self._open = {}, set()
+
     @property
     def left(self):
         """What the session keeps of it, or None if it was never open."""

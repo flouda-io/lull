@@ -64,3 +64,11 @@ def find_notes(root):
 def fingerprint(data):
     """Tells if a file still has the content it had. None is for no file."""
     return None if data is None else hashlib.sha256(data).hexdigest()
+
+
+def short(path):
+    """With ~ for the home folder."""
+    home = Path.home()
+    if path == home:
+        return "~"
+    return f"~/{path.relative_to(home)}" if home in path.parents else str(path)

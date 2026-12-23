@@ -15,6 +15,7 @@ def note_commands(window):
         "wq": lambda name: save(name) and close(),
         "x": lambda name: save(name) and close(),
         "new": window.start_note,
+        "vault": window.go_to_vault,
         "e": edit,
         "e!": lambda name: edit(name, force=True),
         "q": lambda _: close(),

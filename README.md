@@ -72,6 +72,8 @@ The usual vim keys work. These are worth knowing:
 | `:w name` | name a new note, or save a copy of this one |
 | `:w!` | save even if the file changed on disk or already exists |
 | `:new` | start an empty note. `:w name` names it |
+| `:vault folder` | go on in another folder, in the same window |
+| `:vault` | show which folder this is |
 | `:e name` | open a note, or start a new one, in the folder Lull was opened in |
 | `:e` | read this note from disk again |
 | `:e!` | the same, and drop unsaved changes |
@@ -100,7 +102,7 @@ A `#` lists headings: those of this note after `[text](#`, and those of another 
 `[text](note.md#`. While notes are listed, `#` takes the chosen one and goes on with its
 headings, so `[](pla#` is enough.
 
-`:` lists the commands in the same way, and paths after `:e` and `:w`. Before you type
+`:` lists the commands in the same way, paths after `:e` and `:w`, and folders after `:vault`. Before you type
 anything, `↓` or `Tab` goes into the list, and `↑` brings back earlier commands.
 
 Search patterns are Python regular expressions, and case-sensitive. Start one with
@@ -133,6 +135,10 @@ history is not kept.
 
 If a file changed meanwhile, you get the new version. If you had unsaved text in it, you
 keep that and Lull says so: `:w!` overwrites the file, `:e!` takes its version.
+
+`:vault folder` stores this session and brings back that of the other folder. After
+`:vault `, Lull suggests the folders you used before, the last one first. Type a path, such
+as `~/`, to find others. It stays where it is if the other folder is open in another window.
 
 A second window on the same folder starts empty. It keeps nothing, so it asks about
 unsaved changes before it closes.

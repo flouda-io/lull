@@ -20,6 +20,8 @@ class Session:
         self._window = window
         self.panel = None
         self._files = None  # without these nothing is kept, and closing has to ask
+        self._stored = None  # what open() found, for restore()
+        self._news = ""
         self._timer = 0
         self._waiting_since = 0
         self._failed = False
@@ -30,26 +32,39 @@ class Session:
 
     # --- bringing it back
 
-    def restore(self):
-        """Open its notes again. Returns what there is to say about it, or ""."""
-        window = self._window
+    def open(self, folder):
+        """Returns why this window can't have the session of a folder, or ""."""
         try:
-            files = SessionFiles(window.folder)
+            files = SessionFiles(folder)
         except InUse:
-            return "this folder is open in another window, so nothing is kept here"
+            return "this folder is open in another window"
         except OSError as error:
-            return f"no session, so nothing is kept: {error.strerror}"
+            return f"its session can't be stored, {error.strerror}"
         try:
-            stored = files.load()
+            self._stored = files.load()
         except Broken as aside:
-            self._files = files
-            return f"can't read the last session, it is now in {aside}"
+            self._news = f"can't read the last session, it is now in {aside}"
         except OSError as error:
             files.close()  # and don't write over it
-            return f"can't read the last session: {error.strerror}"
+            return f"can't read its last session, {error.strerror}"
         self._files = files
+        return ""
+
+    def let_go(self):
+        """Store nothing any more, and leave it to other windows."""
+        if self._timer:
+            GLib.source_remove(self._timer)
+            self._timer = 0
+        if self._files:
+            self._files.close()
+            self._files = None
+
+    def restore(self):
+        """Open its notes again. Returns what there is to say about it, or ""."""
+        window, stored = self._window, self._stored
+        self._stored = None
         if not stored:
-            return ""
+            return self._news
         window.use_settings(stored.settings)
         self.panel = stored.panel
         problems = {}  # the names of the notes that have each
@@ -160,9 +175,5 @@ class Session:
             self._store(dropped)
         except OSError:
             return False
-        if self._timer:
-            GLib.source_remove(self._timer)
-            self._timer = 0
-        self._files.close()
-        self._files = None
+        self.let_go()
         return True
