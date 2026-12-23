@@ -28,7 +28,9 @@ def read(path):
 
 
 def write(path, data):
-    """Replace a file in one step, so that a crash can't leave half a note."""
+    """Replace a file in one step, so that a crash can't leave half a note. A link stays a
+    link: the file it leads to gets replaced."""
+    path = path.resolve()
     new = path.with_name(f".{path.name}.lull-new")
     try:
         with new.open("wb") as file:

@@ -66,7 +66,6 @@ class Explorer:
         view.set_pixels_above_lines(6)
         view.set_left_margin(MARGIN)
         view.set_right_margin(MARGIN)
-        view.set_top_margin(48)
         view.set_bottom_margin(MARGIN)
         view.set_tab_width(INDENT)
         view.set_indent_width(INDENT)

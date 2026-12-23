@@ -87,7 +87,6 @@ class Window(Adw.ApplicationWindow):
         view.set_pixels_inside_wrap(4)
         view.set_left_margin(MARGIN)
         view.set_right_margin(MARGIN)
-        view.set_top_margin(48)
         view.set_tab_width(TAB_WIDTH)
         view.set_indent_width(TAB_WIDTH)
         view.set_insert_spaces_instead_of_tabs(True)
@@ -111,6 +110,11 @@ class Window(Adw.ApplicationWindow):
             self._bottom_line.append(part)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        # As much room above the note as the bottom line takes below it. An empty line
+        # with the same looks also follows the font.
+        above = Gtk.Label(label=" ")
+        above.add_css_class("status")
+        box.append(above)
         # The explorer lies over the note, so that the text never moves for it. It has
         # its own overlay, below the one for suggestions.
         note_area = Gtk.Overlay(child=scroller)
@@ -434,7 +438,9 @@ class Window(Adw.ApplicationWindow):
         if path == self._path:
             return True
         if not path.is_file():
-            self.say(f"no such note: {path.name}")
+            broken = path.is_symlink()
+            why = "a link to a file that is not there" if broken else "no such note"
+            self.say(f"{why}: {path.name}")
             return False
         if self._buffer.get_modified() and not force:
             self.say("unsaved changes: :w first, or :e! to drop them")
