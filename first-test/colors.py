@@ -28,6 +28,12 @@ FALLBACKS = {
     "code": ("warning_color",),
     "bold": ("view_fg_color", "window_fg_color"),
     "bullet": ("view_fg_color", "window_fg_color"),
+    # Callouts:
+    "note": ("success_color",),
+    "tip": ("accent_color", "accent_bg_color"),
+    "important": ("accent_color", "accent_bg_color"),
+    "warning": ("warning_color",),
+    "caution": ("error_color",),
     # Inside code blocks:
     "keyword": ("error_color",),
     "string": ("accent_color", "accent_bg_color"),

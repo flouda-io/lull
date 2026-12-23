@@ -168,6 +168,12 @@ class VisualBlock:
 
     # --- edits
 
+    def text(self):
+        parts = [
+            self._buffer.get_text(start, end, True) for start, end in self._parts()
+        ]
+        return "\n".join(parts)
+
     def _yank(self):
         self.register = [
             self._buffer.get_text(start, end, True) for start, end in self._parts()

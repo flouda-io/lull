@@ -3,13 +3,17 @@
 
 import re
 
-from gi.repository import Gdk, GLib, Gtk, GtkSource
+from gi.repository import Gdk, GLib, GObject, Gtk, GtkSource
 
+from key_sequence import KeySequence
 from search import Search
 from vim_block import VisualBlock
 
 # Keys that fill vim's own register, so p stops pasting the last block.
 YANKING = set("ydcxsYDCXS")
+# Keys that start a change, which . would then repeat.
+CHANGING = set("dcxspDCXSPiIaAoOrRJ~<>=g")
+CLIPBOARD = '"+'  # typed before a key such as y, it means the system clipboard
 # :s with any range, such as :s/a/b/ or :%s#a#b#g.
 SUBSTITUTE = re.compile(r":.*?s[^\w\s]")
 # The name of replace mode, in the language GtkSourceView shows it in.
@@ -44,6 +48,10 @@ class Vim:
         self._follow = follow
         self._back = back
         self._reveal = reveal
+        # Yanks go to the clipboard, deleted text stays here. p pastes the newest.
+        self._paste_clipboard = True
+        self._repeat_pastes = False  # would . paste the clipboard?
+        self._keys = KeySequence()
         self._context = GtkSource.VimIMContext.new()
         self._search = Search(view, colors, self._go_to, on_status)
         self._block = VisualBlock(view, self._send_key, set_raw_anchor, colors["block"])
@@ -68,7 +76,8 @@ class Vim:
             bar = "visual block" if self._block.active else "normal"
         elif bar.startswith("-- "):
             bar = bar.strip("- ").lower()
-        return f"{bar}   {self._pending}" if self._pending else bar
+        pending = self._pending.replace(CLIPBOARD, "")
+        return f"{bar}   {pending}" if pending else bar
 
     def handle_key(self, keyval, state):
         """Must see every key first. True means the key is used up."""
@@ -84,17 +93,25 @@ class Vim:
         other = Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK
         if state & other:
             return False
+        if ctrl and char == "C":
+            self._copy_selection()
+            return True
+        if self._block.active or (self._bar and not self._in_visual):
+            self._keys.reset()
+        elif self._keys.feed(char, ctrl, self._in_visual):
+            return False  # vim is waiting for exactly this key
+        if char and not ctrl:
+            self._choose_register(char)
         if self._handle_search(keyval, char, ctrl):
             return True
 
         if self._bar:
-            # Insert, visual, or a ":" or "/" line being typed.
-            visual = self._view.get_overwrite() and self._bar[0] not in ":/?"
-            if visual and not ctrl and char in YANKING:
-                self._block.register = []
-            return False
+            return False  # insert, visual, or a ":" line being typed
         if self._block.active:
+            yanks = char == "y" and not ctrl and not self._block.waiting
             used = self._block.handle(keyval, char, ctrl)
+            if yanks:
+                self._copy("\n".join(self._block.register))
             self._on_status()
             return used
         if self._pending:
@@ -110,15 +127,13 @@ class Vim:
         if char in ("p", "P") and self._block.register:
             self._block.paste(after=char == "p")
             return True
-        if char in YANKING:
-            self._block.register = []
         return False
 
     def _handle_search(self, keyval, char, ctrl):
         """The keys that start, repeat or clear a search."""
         bar, pending = self._bar, self._pending
-        in_visual = self._view.get_overwrite() and bar and bar != REPLACE
-        if bar and (not in_visual or bar[0] == ":") or self._block.waiting:
+        in_visual = self._in_visual
+        if bar and not in_visual or self._block.waiting:
             return False
         escape = keyval == Gdk.KEY_Escape or (ctrl and char in ("[", "c"))
         if escape and not bar:
@@ -151,6 +166,54 @@ class Vim:
         cursor = buffer.get_iter_at_mark(buffer.get_insert())
         if cursor.get_offset() != offset and not self._bar:
             buffer.place_cursor(buffer.get_iter_at_offset(offset))
+
+    # --- the clipboard
+
+    def _choose_register(self, char):
+        """Type "+ before a y, and before a p that should paste the clipboard."""
+        visual, pending = self._in_visual, self._pending
+        if (self._bar and not visual) or self._block.active:
+            return
+        if pending and not pending.isdigit():
+            return  # the second key of something like dy, or after "a
+        if char in YANKING:
+            self._block.register = []
+            self._paste_clipboard = char in "yY"
+
+        yanks = char == "y" or (char == "Y" and not visual)
+        pastes = char == "p" or (char == "P" and not visual)
+        pastes = pastes and self._paste_clipboard and not self._block.register
+        if char in CHANGING or pastes:
+            self._repeat_pastes = pastes
+        if yanks or pastes or (char == "." and self._repeat_pastes and not visual):
+            self._type_clipboard()
+
+    def _type_clipboard(self):
+        quote, plus = (Gdk.unicode_to_keyval(ord(char)) for char in CLIPBOARD)
+        if self._send_key(quote) and not self._send_key(plus):
+            self._send_key(Gdk.KEY_Escape)  # this keyboard has no simple +
+
+    def _copy_selection(self):
+        """Ctrl+Shift+C, which works in every mode."""
+        buffer = self._view.get_buffer()
+        bounds = buffer.get_selection_bounds()
+        if self._block.active:
+            self._copy(self._block.text())
+        elif bounds:
+            # True: include hidden characters. It is the source that gets copied.
+            self._copy(buffer.get_text(*bounds, True))
+
+    def _copy(self, text):
+        value = GObject.Value(str, text)
+        content = Gdk.ContentProvider.new_for_value(value)
+        self._view.get_clipboard().set_content(content)
+        self._paste_clipboard = True
+
+    @property
+    def _in_visual(self):
+        bar = self._bar
+        shows_mode = bool(bar) and bar[0] not in ":/?" and bar != REPLACE
+        return shows_mode and self._view.get_overwrite()
 
     @property
     def _bar(self):

@@ -16,7 +16,7 @@ doesn't go in.
 - **Vim keys:** including visual block mode, search as you type, and `:` commands.
 - **Your theme:** all colors come from your GTK theme.
 - **Links:** follow them to headings, other notes and the web, and come back.
-- **Code blocks** with syntax highlighting.
+- **Tables** with lined-up columns, and **code blocks** with syntax highlighting.
 - **Plain files:** notes stay ordinary `.md` files. Lull won't silently overwrite
   a note that changed on disk, or close with unsaved changes.
 
@@ -49,6 +49,9 @@ The usual vim keys work. These are worth knowing:
 | `/` `?` `n` `N` `*` `#` | search |
 | `Esc` | clear the search highlights |
 | `Ctrl+V` | visual block |
+| `y` | copy, to the system clipboard too |
+| `p` | paste what was copied or deleted last |
+| `Ctrl+Shift+C` | copy the selection in any mode |
 | `Ctrl+=` `Ctrl+-` `Ctrl+0` | bigger, smaller or normal text |
 
 | Command | What it does |
@@ -58,6 +61,7 @@ The usual vim keys work. These are worth knowing:
 | `:q!` | quit and drop unsaved changes |
 | `:dim` | show all markdown syntax |
 | `:hide` | hide it again |
+| `:retab` | turn the tabs in a note into 4 spaces each |
 
 Search patterns are Python regular expressions, and case-sensitive. Start one with
 `(?i)` to ignore case.
@@ -77,6 +81,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | The page | `background` `text` `accent` |
 | Headings | `h1` `h2` `h3` `h4` `h5` `h6` |
 | Text | `bold` `bullet` `code` `link` `target` (a link's address) |
+| Callouts, such as `[!NOTE]` | `note` `tip` `important` `warning` `caution` |
 | Code blocks | `keyword` `string` `function` `type` `number` |
 
 ## The code
@@ -90,9 +95,12 @@ Everything is in `first-test/`:
 | `markdown_spans.py` | finds out what is what in the markdown |
 | `treesitter.py` | talks to the tree-sitter library |
 | `list_layout.py` | lines up lists |
+| `table_layout.py` | lines up tables |
+| `text_layout.py` | what those two share |
 | `note_view.py` | draws bullets, checkboxes, rules and quote bars |
 | `colors.py` | gets colors from the theme, and colors code |
 | `vim.py` | the only way into vim |
+| `key_sequence.py` | knows when a vim command is half typed |
 | `vim_block.py` | visual block mode |
 | `search.py` | search |
 

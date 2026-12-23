@@ -34,6 +34,7 @@ CSS = """
 """
 TEXT_SIZE = 1.15  # compared to the desktop's normal text
 COLUMN_WIDTH = 760
+TAB_WIDTH = 4  # in spaces, which is also what the Tab key types
 
 # With Ctrl. The value is the zoom step, or 0 to go back to normal.
 ZOOM_KEYS = {
@@ -71,6 +72,9 @@ class Window(Adw.ApplicationWindow):
         view.set_right_margin(MARGIN)
         view.set_top_margin(48)
         view.set_bottom_margin(48)
+        view.set_tab_width(TAB_WIDTH)
+        view.set_indent_width(TAB_WIDTH)
+        view.set_insert_spaces_instead_of_tabs(True)
 
         self._column = Adw.ClampScrollable(child=view)
         self._zoom = 0
@@ -120,6 +124,7 @@ class Window(Adw.ApplicationWindow):
                 "xa": lambda _: self._save() and self._quit(),
                 "qa": lambda _: self._quit(),
                 "qa!": lambda _: self._quit(force=True),
+                "retab": lambda _: self._retab(),
                 "hide": lambda _: self._preview.set_hide_marks(True),
                 "dim": lambda _: self._preview.set_hide_marks(False),
             },
@@ -269,6 +274,24 @@ class Window(Adw.ApplicationWindow):
     def _show_offset(self, offset):
         self._buffer.place_cursor(self._buffer.get_iter_at_offset(offset))
         self._view.scroll_to_mark(self._buffer.get_insert(), 0, True, 0, 0.2)
+
+    # --- editing
+
+    def _retab(self):
+        """Turn the tabs a note already has into spaces. One undo brings them back."""
+        text = self._buffer.get_text(*self._buffer.get_bounds(), True)
+        tabs = [match.start() for match in re.finditer("\t", text)]
+        self._buffer.begin_user_action()
+        # From the end, so that the earlier positions stay right.
+        for offset in reversed(tabs):
+            line_start = text.rfind("\n", 0, offset) + 1
+            column = len(text[line_start:offset].expandtabs(TAB_WIDTH))
+            start = self._buffer.get_iter_at_offset(offset)
+            end = self._buffer.get_iter_at_offset(offset + 1)
+            self._buffer.delete(start, end)
+            self._buffer.insert(start, " " * (TAB_WIDTH - column % TAB_WIDTH))
+        self._buffer.end_user_action()
+        self._say(f"tabs replaced: {len(tabs)}")
 
     # --- saving and closing
 

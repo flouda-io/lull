@@ -9,10 +9,24 @@ from treesitter import Grammar, Point, node_range, range_without_children
 DEEPEST_QUOTE = 4
 TASKS = {"todo", "done", "dropped"}  # - [ ], - [x] and - [-]
 _DROPPED = re.compile(rb"[ \t]+(\[-\])[ \t]")
+# The first line of a callout, such as > [!note]- My title
+_CALLOUT = re.compile(r"\s*>\s*\[!([\w-]+)\][+-]?\s*")
+# The kinds GitHub has, and the names Obsidian also knows them by.
+CALLOUTS = {
+    "note": ("info", "abstract", "summary", "tldr", "todo", "example", "quote", "cite"),
+    "tip": ("hint", "success", "check", "done"),
+    "important": (),
+    "warning": ("attention", "question", "help", "faq"),
+    "caution": ("failure", "fail", "missing", "danger", "error", "bug"),
+}
+_CALLOUT_KINDS = {
+    name: kind for kind, others in CALLOUTS.items() for name in (kind, *others)
+}
 
 
 class Span(NamedTuple):
-    # "mark" is syntax that may be hidden. "bullet", "rule", "renumbered" and TASKS
+    # "mark" is syntax that may be hidden. "pipe" is what separates table cells.
+    # "bullet", "rule", "renumbered" and TASKS
     # are syntax that may be replaced by a drawing. "#rrggbb" is code in that color.
     # The rest are styles.
     kind: str
@@ -42,6 +56,15 @@ class Item(NamedTuple):
     text: int
 
 
+class Row(NamedTuple):
+    """One line of a table."""
+
+    lines_up: int  # to the table's first line
+    start: int
+    cells: tuple[tuple[int, int], ...]  # without the spaces around them
+    aligns: tuple[str, ...]  # of each column, only on the | --- | line
+
+
 class Line(NamedTuple):
     text: str
     spans: tuple[Span, ...]
@@ -49,6 +72,8 @@ class Line(NamedTuple):
     guides: tuple[Guide, ...]
     item: Item | None
     number: str | None  # the right number for this item, if the text has another
+    table: Row | None
+    bars: tuple[str, ...]  # the color of each quote around this line, outermost first
 
 
 _BLOCKS = Grammar(
@@ -71,6 +96,10 @@ _BLOCKS = Grammar(
       (code_fence_content) @content)
     (indented_code_block) @code_block
     (pipe_table) @table
+    (pipe_table_header) @table_head
+    (pipe_table_row) @table_row
+    (pipe_table_delimiter_row) @table_rule
+    (pipe_table_cell) @cell
     (thematic_break) @rule
     [
       (list_marker_minus)
@@ -136,6 +165,11 @@ def parse(text, highlight):
     items = [None for _ in raw_lines]
     numbers = [None for _ in raw_lines]
     ordered = {}  # the markers of each numbered list
+    rows = [None for _ in raw_lines]
+    bars = [[] for _ in raw_lines]
+    tables = []  # the first and last line of each table
+    row_starts = {}  # where a table row starts, in bytes
+    cells = {}  # the cells of a table row, in bytes
 
     def pieces(start, end):
         """Split a range into (row, first byte, last byte) for each line."""
@@ -285,6 +319,54 @@ def parse(text, highlight):
                 numbers[row] = right
                 spans[row].append(Span("renumbered", item.sign, item.sign_end))
 
+    def add_bar(where):
+        """Color a quote's bar, and style its title if it is a callout."""
+        top = where.start_point.row
+        text = raw_lines[top].decode()
+        found = _CALLOUT.match(text, characters(top, where.start_point.column))
+        color = "accent"
+        if found:
+            color = _CALLOUT_KINDS.get(found[1].lower(), "note")
+            start, end = found.span(1)
+            if text[found.end() :].strip():
+                # It has its own title, so the kind only shows in the color.
+                title, hidden = (found.end(), len(text)), [(start - 2, found.end())]
+            else:
+                title, hidden = (start, end), [(start - 2, start), (end, len(text))]
+            spans[top].append(Span(f"callout_{color}", *title))
+            spans[top].extend(Span("mark", *part) for part in hidden)
+        for row, _, last in pieces(where.start_point, where.end_point):
+            if row == top or row < where.end_point.row or last > 0:
+                bars[row].append(color)
+
+    def add_table(top, bottom):
+        for row in range(top, min(bottom + 1, len(raw_lines))):
+            if row not in row_starts:
+                continue
+            text = raw_lines[row].decode()
+            start = characters(row, row_starts[row])
+            if row not in cells:
+                # The | --- | line becomes a rule: one character is enough for it.
+                rows[row] = Row(row - top, start, (), _aligns(text[start:]))
+                spans[row].append(Span("rule", start, start + 1))
+                spans[row].append(Span("mark", start + 1, len(text)))
+                continue
+            contents = []
+            for first, last in sorted(cells[row]):
+                first, last = characters(row, first), characters(row, last)
+                content = text[first:last].strip()
+                if content:
+                    first += text[first:last].index(content)
+                contents.append((first, first + len(content)))
+            rows[row] = Row(row - top, start, tuple(contents), ())
+            position = start
+            for first, last in contents:
+                if position < first:
+                    spans[row].append(Span("pipe", position, first))
+                position = last
+            if position < len(text):
+                spans[row].append(Span("mark", position, len(text)))
+
     for found in _BLOCKS.matches(source):
         if "language" in found:
             add_code_colors(node_text(found["language"]), found["content"])
@@ -295,10 +377,28 @@ def parse(text, highlight):
             sign = node_range(found["marker"]).start_point
             markers.append((sign.row, sign.column))
             continue
+        if "cell" in found:
+            where = node_range(found["cell"])
+            row, first = where.start_point.row, where.start_point.column
+            cells.setdefault(row, []).append((first, where.end_point.column))
+            if source[where.start_byte : where.end_byte].strip():
+                add_inline([where])
+            continue
+        if "table" in found:
+            where = node_range(found["table"])
+            tables.append((where.start_point.row, where.end_point.row))
+        for name in ("table_head", "table_row", "table_rule"):
+            if name in found:
+                start = node_range(found[name]).start_point
+                row_starts[start.row] = start.column
+        if "quote" in found:
+            add_bar(node_range(found["quote"]))
         if "nested" in found:
             add_guides(node_range(found["parent"]), node_range(found["nested"]))
             continue
         for name, node in found.items():
+            if name in ("table_row", "table_rule"):
+                continue  # add_table styles these
             if name == "inline":
                 ranges = range_without_children(node)
                 if ranges:
@@ -307,6 +407,8 @@ def parse(text, highlight):
                 where = node_range(node)
                 add(name, where.start_point, where.end_point)
 
+    for top, bottom in tables:
+        add_table(top, bottom)
     for markers in ordered.values():
         correct_numbers(markers)
 
@@ -321,9 +423,21 @@ def parse(text, highlight):
                 tuple(sorted(guides[row])),
                 items[row],
                 numbers[row],
+                rows[row],
+                tuple(bars[row]),
             )
         )
     return result
+
+
+def _aligns(rule):
+    """What a line such as |:---|:---:|---:| says about each column."""
+    names = {(True, True): "center", (False, True): "right"}
+    columns = [column.strip() for column in rule.strip().strip("|").split("|")]
+    return tuple(
+        names.get((column.startswith(":"), column.endswith(":")), "left")
+        for column in columns
+    )
 
 
 def _tidy(spans, text):

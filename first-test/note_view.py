@@ -9,6 +9,8 @@ from colors import faded
 MARGIN = 24
 QUOTE_INDENT = 18
 BAR_WIDTH = 3
+ROW_SPACE = 14  # above a table row that has a line above it
+ROW_LINE = 5  # where in that space the line goes: letters need less room above it
 
 
 class NoteView(GtkSource.View):
@@ -16,7 +18,8 @@ class NoteView(GtkSource.View):
 
     preview = None
     colors = None
-    _font = None  # the one lists were last measured with
+    _font = None  # what lists and tables were last measured with
+    _measured_width = 0
 
     def do_snapshot_layer(self, layer, snapshot):
         # GtkSourceView's own drawing is left out on purpose. We use none of it,
@@ -40,19 +43,32 @@ class NoteView(GtkSource.View):
         width = self.get_width() - 2 * MARGIN
         if found.current:
             # Halfway into the space above, so the text sits in the middle.
-            space = self.get_pixels_above_lines() / 2
+            space = ROW_LINE if found.row_line else self.get_pixels_above_lines() / 2
             line = _rect(MARGIN / 2, top + space, width + MARGIN, height)
             snapshot.append_color(faded(text, 0.05), line)
-        for depth in range(found.quotes):
+        for depth, color in enumerate(found.quotes):
             bar = _rect(MARGIN + depth * QUOTE_INDENT, top, BAR_WIDTH, height)
-            snapshot.append_color(faded(self.colors["accent"], 0.6), bar)
+            snapshot.append_color(faded(self.colors[color], 0.6), bar)
+        left = MARGIN + len(found.quotes) * QUOTE_INDENT
+        if found.row_line:
+            room = min(found.table_width, MARGIN + width - left)
+            snapshot.append_color(
+                faded(text, 0.12), _rect(left, top + ROW_LINE, room, 1)
+            )
+        for x in found.columns:
+            line = _rect(round(left + x), top, 1, height)
+            snapshot.append_color(faded(text, 0.2), line)
         for offset in found.guides:
             place = self._place(offset)
             guide = _rect(round(_sign_center(place)), top, 1, height)
             snapshot.append_color(faded(text, 0.2), guide)
         if found.sign:
             kind, offset = found.sign
-            self._draw_sign(snapshot, kind, self._place(offset), width)
+            place = self._place(offset)
+            room = MARGIN + width - place.x
+            if kind == "rule" and found.table_width:
+                kind, room = "header", min(found.table_width, room)
+            self._draw_sign(snapshot, kind, place, room)
         if found.number:
             number, offset = found.number
             self._draw_number(snapshot, number, self._place(offset))
@@ -68,9 +84,10 @@ class NoteView(GtkSource.View):
 
     def _draw_sign(self, snapshot, kind, place, width):
         middle = place.y + place.height * 0.55
-        if kind == "rule":
-            line = _rect(place.x, round(middle), MARGIN + width - place.x, 2)
-            snapshot.append_color(faded(self.colors["text"], 0.12), line)
+        if kind in ("rule", "header"):
+            line = _rect(place.x, round(middle), width, 2)
+            strength = 0.4 if kind == "header" else 0.12
+            snapshot.append_color(faded(self.colors["text"], strength), line)
         elif kind == "bullet":
             size = place.height * 0.24
             x = _sign_center(place) - size / 2
@@ -101,14 +118,17 @@ class NoteView(GtkSource.View):
         return self.get_iter_location(where)
 
     def _check_font(self):
-        """Lists are measured, so they need another look when the font changes."""
+        """Lists and tables are measured, so look again when that would change."""
         font = self.get_pango_context().get_font_description().to_string()
+        width = self.get_width()
         if font != self._font:
-            self._font = font
-            GLib.idle_add(self._lay_out_lists)
+            GLib.idle_add(self._run_once, self.preview.lay_out)
+        if width != self._measured_width or font != self._font:
+            GLib.idle_add(self._run_once, self.preview.lay_out_tables)
+        self._font, self._measured_width = font, width
 
-    def _lay_out_lists(self):
-        self.preview.lay_out_lists()
+    def _run_once(self, action):
+        action()
         return GLib.SOURCE_REMOVE
 
 

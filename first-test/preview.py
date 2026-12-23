@@ -14,8 +14,9 @@ from gi.repository import Gdk, GLib, Pango
 
 from colors import faded
 from list_layout import ListLayout
-from markdown_spans import DEEPEST_QUOTE, parse
+from markdown_spans import CALLOUTS, DEEPEST_QUOTE, parse
 from note_view import MARGIN, QUOTE_INDENT
+from table_layout import TableLayout
 
 HEADING_SCALES = {"h1": 1.6, "h2": 1.4, "h3": 1.25, "h4": 1.15, "h5": 1.05, "h6": 1.0}
 
@@ -28,17 +29,21 @@ SIGNS = {
     "dropped": "clear",
     "rule": "clear",
     "renumbered": "clear",
+    "pipe": "clear",
 }
 
 
 class Decorations(NamedTuple):
     """What the view draws on one line. Positions are offsets in the whole text."""
 
-    quotes: int = 0  # how deep
+    quotes: tuple[str, ...] = ()  # the color of each bar
     sign: tuple[str, int] | None = None  # which one, and where
     number: tuple[str, int] | None = None  # the text to draw, and where
     guides: tuple[int, ...] = ()  # the list signs to draw a line below
     current: bool = False
+    columns: tuple[float, ...] = ()  # where lines between table columns go
+    table_width: float | None = None
+    row_line: bool = False  # a line between this table row and the one above
 
 
 class LivePreview:
@@ -59,11 +64,19 @@ class LivePreview:
                 }
                 for depth in range(1, DEEPEST_QUOTE + 1)
             },
+            **{
+                f"callout_{kind}": {
+                    "weight": Pango.Weight.BOLD,
+                    "foreground_rgba": colors[kind],
+                }
+                for kind in CALLOUTS
+            },
             "code_block": {
                 "family": monospace,
                 "paragraph_background_rgba": faded(text, 0.06),
             },
             "table": {"family": monospace},
+            "table_head": {"weight": Pango.Weight.BOLD},
             # Before headings, so that bold text in one keeps the heading's color.
             "bold": {
                 "weight": Pango.Weight.BOLD,
@@ -94,6 +107,7 @@ class LivePreview:
         }
 
         self._lists = ListLayout(view)
+        self._tables = TableLayout(view, monospace)
 
         self._lines = []
         self._starts = [0]  # character offset where each line starts
@@ -123,13 +137,16 @@ class LivePreview:
 
     def set_hide_marks(self, hide):
         self.hide_marks = hide
-        self.flush()
-        self._paint(0, len(self._lines) - 1)
+        self._show_everything_again()
 
     def reveal(self, everything):
         """Hide nothing for a moment, for code that can't handle hidden text."""
         self._revealed = everything
+        self._show_everything_again()
+
+    def _show_everything_again(self):
         self.flush()
+        self._tables.forget_plans(all_raw=self._revealed or not self.hide_marks)
         self._paint(0, len(self._lines) - 1)
 
     def set_raw_anchor(self, mark):
@@ -193,6 +210,8 @@ class LivePreview:
             self._raw_marks, self._starts[self._raw[0]], self._starts[self._raw[1]]
         )
 
+        if self._tables.crowded:
+            self.lay_out()
         if repaint:
             self._paint(*repaint)
         if old_raw != self._raw:
@@ -234,7 +253,18 @@ class LivePreview:
             edited = self._lines_between(self._dirty_marks)
             first, last = min(first, edited[0]), max(last, edited[1])
             self._dirty = None
-        return (first, min(last, len(new) - 1)) if first <= last else None
+        self._tables.forget_plans()
+        if first > last:
+            return None
+        # One cell can change the width of its whole column.
+        last = min(last, len(new) - 1)
+        if new[first].table:
+            first -= new[first].table.lines_up
+        while (
+            last + 1 < len(new) and new[last + 1].table and new[last + 1].table.lines_up
+        ):
+            last += 1
+        return first, last
 
     # --- painting
 
@@ -244,23 +274,41 @@ class LivePreview:
         for tag in self._tags.values():
             self._buffer.remove_tag(tag, start, end)
         self._lists.clear(start, end)
+        self._tables.clear(start, end)
         for line in range(first, last + 1):
-            for span in self._lines[line].spans:
+            found, raw = self._lines[line], self._shown_raw(line)
+            for span in found.spans:
                 kind = span.kind
                 if kind in SIGNS:
                     raw_kind = "number" if kind == "renumbered" else "dim"
-                    kind = raw_kind if self._shown_raw(line) else SIGNS[kind]
+                    # Without columns, the lines between cells are needed.
+                    loose = kind == "pipe" and not self._tables.fits(self._lines, line)
+                    kind = raw_kind if raw or loose else SIGNS[kind]
                 self._apply(kind, line, span)
-            if self._lines[line].item:
-                self._lists.apply(self._lines[line], self._starts[line])
+            self._lay_out(line)
 
-    def lay_out_lists(self):
-        """Measure every list again. The view calls this when the font changes."""
+    def _lay_out(self, line):
+        found, start = self._lines[line], self._starts[line]
+        if found.item:
+            self._lists.apply(found, start)
+        if found.table:
+            self._tables.apply(self._lines, line, start, self._shown_raw(line))
+
+    def lay_out(self):
+        """Measure everything again. The view calls this when the font changes."""
         self.flush()
         self._lists.forget()
+        self._tables.forget()
+        for line in range(len(self._lines)):
+            self._lay_out(line)
+
+    def lay_out_tables(self):
+        """Fit tables to the view's new width."""
+        self.flush()
+        self._tables.forget_plans()
         for line, found in enumerate(self._lines):
-            if found.item:
-                self._lists.apply(found, self._starts[line])
+            if found.table:
+                self._paint(line, line)
 
     def _paint_marks(self, line):
         if any(span.kind in SIGNS for span in self._lines[line].spans):
@@ -292,23 +340,32 @@ class LivePreview:
         line = bisect_right(self._starts, offset) - 1
         if line >= len(self._lines):
             return Decorations()
-        quotes, sign, number = 0, None, None
+        found, raw = self._lines[line], self._shown_raw(line)
+        sign = number = None
         for span in self._lines[line].spans:
-            if span.kind.startswith("quote"):
-                quotes = int(span.kind.removeprefix("quote"))
-            elif SIGNS.get(span.kind) == "clear" and not self._shown_raw(line):
-                where = self._starts[line] + span.start
-                if span.kind == "renumbered":
-                    number = self._lines[line].number, where
-                else:
-                    sign = span.kind, where
+            if span.kind == "pipe" or SIGNS.get(span.kind) != "clear" or raw:
+                continue  # nothing is drawn for it
+            where = self._starts[line] + span.start
+            if span.kind == "renumbered":
+                number = found.number, where
+            else:
+                sign = span.kind, where
         guides = tuple(
             self._starts[line - guide.lines_up] + guide.column
             for guide in self._lines[line].guides
         )
         cursor = self._offset(self._buffer.get_insert())
         current = line == bisect_right(self._starts, cursor) - 1
-        return Decorations(quotes, sign, number, guides, current)
+        columns, table_width, row_line = (), None, False
+        if found.table:
+            columns, table_width = self._tables.lines(self._lines, line)
+            row_line = self._tables.has_line_above(self._lines, line)
+        if raw:
+            columns = ()  # the source has its own
+        bars = found.bars[:DEEPEST_QUOTE]
+        return Decorations(
+            bars, sign, number, guides, current, columns, table_width, row_line
+        )
 
     def link_at_cursor(self):
         """The link under the cursor, or the only one on its line, or None."""
