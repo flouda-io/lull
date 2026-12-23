@@ -7,9 +7,9 @@ DURATION = 250  # in milliseconds
 
 
 class YankFlash:
-    def __init__(self, buffer, colors):
-        self._buffer = buffer
-        self._tag = buffer.create_tag(None, **colors)
+    def __init__(self, view):
+        self._view = view
+        self._buffer = buffer = view.get_buffer()
         self._timer = 0
         self._expecting = False
         buffer.connect("mark-set", self._on_mark_set)
@@ -23,8 +23,7 @@ class YankFlash:
         """ranges are pairs of offsets."""
         self._expecting = False
         self._clear()
-        for start, end in ranges:
-            self._buffer.apply_tag(self._tag, *map(self._iter, (start, end)))
+        self._view.set_highlight("yank", ranges)
         self._timer = GLib.timeout_add(DURATION, self._on_timeout)
 
     def show_selection(self):
@@ -45,7 +44,4 @@ class YankFlash:
         if self._timer:
             GLib.source_remove(self._timer)
             self._timer = 0
-        self._buffer.remove_tag(self._tag, *self._buffer.get_bounds())
-
-    def _iter(self, offset):
-        return self._buffer.get_iter_at_offset(offset)
+        self._view.set_highlight("yank", ())

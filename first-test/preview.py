@@ -51,6 +51,7 @@ class LivePreview:
         self._view = view
         self._highlight = highlight
         self._buffer = buffer = view.get_buffer()
+        self.mode = "normal"  # or "read-only" or "source"
         self.hide_marks = True
         self._revealed = False
 
@@ -113,6 +114,7 @@ class LivePreview:
         self._starts = [0]  # character offset where each line starts
         self._raw = (0, 0)  # first and last line shown raw
         self._raw_anchor = None  # where a visual block starts, if there is one
+        self._last_cursor = 0
         self._text_changed = True
         self._idle = 0
 
@@ -135,6 +137,17 @@ class LivePreview:
         buffer.connect("changed", self._on_changed)
         buffer.connect("mark-set", self._on_mark_set)
         self._schedule()
+
+    def set_mode(self, mode):
+        """normal shows the source on the cursor's line, read-only never does, and
+        source shows nothing but plain text."""
+        self.mode = mode
+        # With letters of equal width, so that tables line up in the source.
+        self._view.set_monospace(mode == "source")
+        self._show_everything_again()
+        self._schedule()  # the cursor may be in hidden text now
+        self._view.scroll_mark_onscreen(self._buffer.get_insert())
+        self._view.queue_draw()
 
     def set_hide_marks(self, hide):
         self.hide_marks = hide
@@ -241,6 +254,28 @@ class LivePreview:
             # The highlighted line and list guides are drawn, so ask for a new frame.
             self._view.queue_draw()
 
+        if self.mode == "read-only":
+            self._skip_hidden()
+        self._last_cursor = self._offset(self._buffer.get_insert())
+
+    def _skip_hidden(self):
+        """Without raw lines, the cursor would seem stuck while it is in hidden
+        text. So move it on to the next character that shows."""
+        cursor = self._buffer.get_iter_at_mark(self._buffer.get_insert())
+        hidden, line = self._tags["hidden"], cursor.get_line()
+        if self._buffer.get_has_selection() or not cursor.has_tag(hidden):
+            return
+        forward = cursor.get_offset() >= self._last_cursor
+        for ahead in (forward, not forward):
+            where = cursor.copy()
+            while where.has_tag(hidden) and where.get_line() == line:
+                if not (where.forward_char() if ahead else where.backward_char()):
+                    break
+            shows = not where.has_tag(hidden) and not where.ends_line()
+            if shows and where.get_line() == line:
+                self._buffer.place_cursor(where)
+                return
+
     def _reparse(self):
         """Parse the text again and return the first and last line to repaint."""
         start, end = self._buffer.get_bounds()
@@ -291,6 +326,8 @@ class LivePreview:
             self._buffer.remove_tag(tag, start, end)
         self._lists.clear(start, end)
         self._tables.clear(start, end)
+        if self.mode == "source":
+            return
         for line in range(first, last + 1):
             found, raw = self._lines[line], self._shown_raw(line)
             for span in found.spans:
@@ -304,6 +341,8 @@ class LivePreview:
             self._lay_out(line)
 
     def _lay_out(self, line):
+        if self.mode == "source":
+            return
         found, start = self._lines[line], self._starts[line]
         if found.item:
             self._lists.apply(found, start)
@@ -332,7 +371,9 @@ class LivePreview:
 
     def _shown_raw(self, line):
         everything = self._revealed or not self.hide_marks
-        return everything or self._raw[0] <= line <= self._raw[1]
+        if everything or self.mode == "read-only":
+            return everything
+        return self._raw[0] <= line <= self._raw[1]
 
     def _apply(self, kind, line, span):
         if kind not in self._tags:
@@ -356,6 +397,12 @@ class LivePreview:
         line = bisect_right(self._starts, offset) - 1
         if line >= len(self._lines):
             return Decorations()
+        cursor = self._offset(self._buffer.get_insert())
+        # Not while selecting: after V the cursor is really on the line below.
+        selecting = self._buffer.get_has_selection()
+        current = not selecting and line == bisect_right(self._starts, cursor) - 1
+        if self.mode == "source":
+            return Decorations(current=current)
         found, raw = self._lines[line], self._shown_raw(line)
         sign = number = None
         for span in self._lines[line].spans:
@@ -370,10 +417,6 @@ class LivePreview:
             self._starts[line - guide.lines_up] + guide.column
             for guide in self._lines[line].guides
         )
-        cursor = self._offset(self._buffer.get_insert())
-        # Not while selecting: after V the cursor is really on the line below.
-        selecting = self._buffer.get_has_selection()
-        current = not selecting and line == bisect_right(self._starts, cursor) - 1
         columns, table_width, row_line = (), None, False
         if found.table:
             columns, table_width = self._tables.lines(self._lines, line)
@@ -421,6 +464,21 @@ class LivePreview:
                 return min(found)[-1]
         return None
 
+    def anchors(self):
+        """What links can point to: each heading's text and its anchor. Not the
+        heading being edited."""
+        self.flush()
+        here = bisect_right(self._starts, self._offset(self._buffer.get_insert())) - 1
+        found = {}
+        for number, line in enumerate(self._lines):
+            if number == here or all(s.kind not in HEADING_SCALES for s in line.spans):
+                continue
+            slug = _slug(line.text)
+            if slug:
+                # Of several with the same anchor, a link can only reach one.
+                found.setdefault(slug, _plain(line.text))
+        return [(text, slug) for slug, text in found.items()]
+
     # --- positions
 
     def _iter(self, offset):
@@ -443,6 +501,15 @@ class LivePreview:
 
 def _slug(heading):
     """The anchor most markdown tools give a heading."""
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)  # keep a link's text
+    text = _without_links(heading)
     text = " ".join(text.strip("# \t").lower().split())
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+
+
+def _plain(heading):
+    """A heading's text as the preview shows it, without the markdown around it."""
+    return re.sub(r"[*`]|~~", "", _without_links(heading)).strip("# \t")
+
+
+def _without_links(text):
+    return re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # keep a link's text

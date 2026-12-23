@@ -21,7 +21,6 @@ gi.require_version("GtkSource", "5")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, GtkSource, Pango
 
 from colors import (
-    SELECTION_STRENGTH,
     CodeHighlighter,
     faded,
     source_scheme,
@@ -29,6 +28,7 @@ from colors import (
 )
 from note_view import MARGIN, Caret, NoteView
 from preview import LivePreview
+from suggestions import Source, Suggestion, Suggestions
 from vim import Vim
 
 TEST_NOTES = Path(__file__).resolve().parent.parent / "test-notes"
@@ -37,10 +37,27 @@ DEFAULT_NOTE = TEST_NOTES / "drafts" / "selinux.md"
 # Sizes and spacing only. Every color comes from the user's theme.
 CSS = """
 .status { margin: 6px 12px; }
+/* note_view.py draws it instead. */
+.note text selection { background: transparent; color: transparent; }
+.suggestions {
+  padding: 4px;
+  border: 1px solid alpha(currentColor, 0.1);
+  border-radius: 10px;
+  background: @popover_bg_color;
+  color: @popover_fg_color;
+  box-shadow: 0 2px 8px @popover_shade_color;
+}
+.suggestions label { padding: 3px 10px; border-radius: 6px; }
+.suggestions .chosen { background: alpha(currentColor, 0.12); }
 """
 TEXT_SIZE = 1.15  # compared to the desktop's normal text
 COLUMN_WIDTH = 760
 TAB_WIDTH = 4  # in spaces, which is also what the Tab key types
+SELECTION_STRENGTH = 0.3
+
+# A link to a heading that is being typed: [text](#head
+HEADING_LINK = re.compile(r"\]\(#(?P<typed>[^()]+)$")
+REST_OF_LINK = re.compile(r"[^()\s]*\)")
 
 # With Ctrl. The value is the zoom step, or 0 to go back to normal.
 ZOOM_KEYS = {
@@ -91,7 +108,7 @@ class Window(Adw.ApplicationWindow):
         )
         self._apply_zoom()
 
-        scroller = Gtk.ScrolledWindow(child=self._column, vexpand=True)
+        scroller = Gtk.ScrolledWindow(child=self._column)
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.add_css_class("view")
 
@@ -100,11 +117,13 @@ class Window(Adw.ApplicationWindow):
         self._remark = Gtk.Label(margin_start=18)
         self._bottom_line = Gtk.Box()
         self._bottom_line.add_css_class("status")
-        for part in (self._status, self._caret, self._remark):
+        self._mode = Gtk.Label(hexpand=True, halign=Gtk.Align.END)
+        for part in (self._status, self._caret, self._remark, self._mode):
             self._bottom_line.append(part)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        box.append(scroller)
+        overlay = Gtk.Overlay(child=scroller, vexpand=True)
+        box.append(overlay)
         box.append(self._bottom_line)
         self.set_content(box)
 
@@ -118,6 +137,12 @@ class Window(Adw.ApplicationWindow):
         highlighter = CodeHighlighter(scheme)
         self._preview = LivePreview(view, colors, monospace, highlighter.highlight)
         view.colors = colors
+        selected = faded(colors["selection"], SELECTION_STRENGTH)
+        view.highlight_colors = {
+            "selection": selected,
+            "block": selected,
+            "yank": faded(colors["accent"], 0.25),
+        }
         self._caret.color = colors["accent"]
         view.preview = self._preview
         self._vim = Vim(
@@ -134,6 +159,10 @@ class Window(Adw.ApplicationWindow):
                 "xa": lambda _: self._save() and self._quit(),
                 "qa": lambda _: self._quit(),
                 "qa!": lambda _: self._quit(force=True),
+                "normal": lambda _: self._set_mode("normal"),
+                "read-only": lambda _: self._set_mode("read-only"),
+                "readonly": lambda _: self._set_mode("read-only"),
+                "source": lambda _: self._set_mode("source"),
                 "retab": lambda _: self._retab(),
                 "hide": lambda _: self._preview.set_hide_marks(True),
                 "dim": lambda _: self._preview.set_hide_marks(False),
@@ -141,9 +170,6 @@ class Window(Adw.ApplicationWindow):
             self._show_status,
             self._preview.set_raw_anchor,
             {
-                "block": {
-                    "background_rgba": faded(colors["selection"], SELECTION_STRENGTH),
-                },
                 "match": {"background_rgba": faded(colors["accent"], 0.25)},
                 "current": {
                     "foreground_rgba": colors["background"],
@@ -153,6 +179,14 @@ class Window(Adw.ApplicationWindow):
             self._follow_link,
             self._go_back,
             self._preview.reveal,
+            lambda: self._say("read-only (:normal to edit)"),
+        )
+
+        self._suggestions = Suggestions(
+            view,
+            overlay,
+            lambda: self._vim.inserting,
+            [Source(HEADING_LINK, REST_OF_LINK, ")", self._suggest_headings)],
         )
 
         # On the window, so it runs before the key reaches vim in the text.
@@ -173,6 +207,8 @@ class Window(Adw.ApplicationWindow):
             self._say("")
         if state & Gdk.ModifierType.CONTROL_MASK and keyval in ZOOM_KEYS:
             self._change_zoom(ZOOM_KEYS[keyval])
+            return True
+        if self._suggestions.handle_key(keyval, state):
             return True
         return self._vim.handle_key(keyval, state)
 
@@ -287,6 +323,9 @@ class Window(Adw.ApplicationWindow):
             return False
         return self._load(path)
 
+    def _suggest_headings(self):
+        return [Suggestion(*anchor) for anchor in self._preview.anchors()]
+
     def _cursor_offset(self):
         insert = self._buffer.get_insert()
         return self._buffer.get_iter_at_mark(insert).get_offset()
@@ -295,10 +334,18 @@ class Window(Adw.ApplicationWindow):
         self._buffer.place_cursor(self._buffer.get_iter_at_offset(offset))
         self._view.scroll_to_mark(self._buffer.get_insert(), 0, True, 0, 0.2)
 
+    def _set_mode(self, mode):
+        self._view.set_editable(mode != "read-only")
+        self._preview.set_mode(mode)
+        self._mode.set_label("" if mode == "normal" else mode)
+
     # --- editing
 
     def _retab(self):
         """Turn the tabs a note already has into spaces. One undo brings them back."""
+        if not self._view.get_editable():
+            self._say("read-only (:normal to edit)")
+            return
         text = self._buffer.get_text(*self._buffer.get_bounds(), True)
         tabs = [match.start() for match in re.finditer("\t", text)]
         self._buffer.begin_user_action()

@@ -21,11 +21,11 @@ CASES = {"~": str.swapcase, "u": str.lower, "U": str.upper}
 
 
 class VisualBlock:
-    def __init__(self, view, send_key, set_raw_anchor, colors):
+    def __init__(self, view, send_key, set_raw_anchor):
+        self._view = view
         self._buffer = view.get_buffer()
         self._send_key = send_key
         self._set_raw_anchor = set_raw_anchor
-        self._tag = self._buffer.create_tag(None, **colors)
         self._anchor = self._buffer.create_mark(
             None, self._buffer.get_start_iter(), True
         )
@@ -161,10 +161,7 @@ class VisualBlock:
             self._draw()
 
     def _draw(self):
-        self._buffer.remove_tag(self._tag, *self._buffer.get_bounds())
-        if self.active:
-            for start, end in self._parts():
-                self._buffer.apply_tag(self._tag, start, end)
+        self._view.set_highlight("block", self.ranges() if self.active else ())
 
     # --- edits
 

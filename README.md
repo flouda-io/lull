@@ -60,12 +60,18 @@ The usual vim keys work. These are worth knowing:
 | `:w` `:q` `:wq` | save, quit, or both |
 | `:w!` | save even if the file changed on disk |
 | `:q!` | quit and drop unsaved changes |
+| `:read-only` | never show the source, and refuse edits |
+| `:source` | show nothing but the plain markdown text |
+| `:normal` | back to normal: source on the cursor's line only |
 | `:dim` | show all markdown syntax |
 | `:hide` | hide it again |
 | `:retab` | turn the tabs in a note into 4 spaces each |
 
 Click below the end of a note, or keep pressing `j`, to write there. Lull adds the
 empty lines in between once you start.
+
+Type `[text](#` and a letter to get a list of matching headings. `Tab` and `Shift+Tab`,
+or the arrow keys, move through it. `Enter` puts the chosen one in, and `Esc` closes it.
 
 Search patterns are Python regular expressions, and case-sensitive. Start one with
 `(?i)` to ignore case.
@@ -109,6 +115,7 @@ Everything is in `first-test/`:
 | `vim_block.py` | visual block mode |
 | `yank_flash.py` | lights up yanked text for a moment |
 | `search.py` | search |
+| `suggestions.py` | the list that helps to finish links |
 
 ## Not planned
 

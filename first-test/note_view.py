@@ -16,7 +16,8 @@ ROW_LINE = 5  # where in that space the line goes: letters need less room above 
 
 
 class NoteView(GtkSource.View):
-    """preview is set once the LivePreview exists, colors comes with it."""
+    """preview is set once the LivePreview exists, colors and highlight_colors come
+    with it."""
 
     preview = None
     colors = None
@@ -29,6 +30,8 @@ class NoteView(GtkSource.View):
 
     def __init__(self, **properties):
         super().__init__(**properties)
+        self.highlight_colors = {}  # by name, the later ones on top
+        self._highlights = {}
         click = Gtk.GestureClick()
         # Before GTK's own handling, which moves the cursor to the last line.
         click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -84,6 +87,8 @@ class NoteView(GtkSource.View):
     def _on_click(self, _gesture, _presses, x, y):
         if not self.get_cursor_visible() and not self._rows_past_end:
             return  # the caret is in the bottom line
+        if not self.get_editable():
+            return
         _, y = self.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))
         below = y - self._text_bottom()
         self.rows_past_end = below // self._row_height() + 1 if below >= 0 else 0
@@ -117,6 +122,71 @@ class NoteView(GtkSource.View):
         if self.rows_past_end:
             self._draw_past_end(snapshot)
 
+    def set_highlight(self, name, ranges):
+        """Color pieces of text, given as pairs of offsets. name is one of the
+        colors in highlight_colors. The selection takes care of itself."""
+        self._highlights[name] = ranges
+        self.queue_draw()
+
+    def _draw_highlights(self, snapshot, start, top, height, space):
+        """GTK draws selections from the top of the space above a line, which looks
+        uneven, so it draws none and we do. Rows of text get equal room on both
+        sides, and touch each other."""
+        ranges = dict(self._highlights)
+        bounds = self.get_buffer().get_selection_bounds()
+        if bounds:
+            ranges["selection"] = [tuple(where.get_offset() for where in bounds)]
+        line_start = start.get_offset()
+        line_end = line_start + start.get_chars_in_line()
+        rows = None
+        for name, color in self.highlight_colors.items():
+            for first, last in ranges.get(name, ()):
+                if first < line_end and last > line_start and first < last:
+                    if rows is None:
+                        rows = self._rows(start, top + space, height)
+                    for row in rows:
+                        self._draw_highlight_row(snapshot, color, row, first, last)
+
+    def _rows(self, start, top, height):
+        """The rows a line wraps into: their first and last offset, whether the line
+        goes on after them, and their top and bottom."""
+        starts = [start.copy()]
+        while True:
+            where = starts[-1].copy()
+            self.forward_display_line(where)
+            same_line = where.get_line() == start.get_line()
+            if not same_line or where.compare(starts[-1]) <= 0 or where.is_end():
+                break
+            starts.append(where)
+        end = start.copy()
+        if not end.ends_line():
+            end.forward_to_line_end()
+        offsets = [where.get_offset() for where in starts] + [end.get_offset()]
+        gap = self.get_pixels_inside_wrap() / 2
+        tops = [self._place(offset).y - gap for offset in offsets[1:-1]]
+        edges = [top, *tops, top + height]
+        return [
+            (offsets[i], offsets[i + 1], i < len(starts) - 1, edges[i], edges[i + 1])
+            for i in range(len(starts))
+        ]
+
+    def _draw_highlight_row(self, snapshot, color, row, first, last):
+        start, end, goes_on, top, bottom = row
+        if last <= start or first > end or (goes_on and first == end):
+            return
+        # Past the end of the row, or from before it, it fills the whole side.
+        to_edge = last > end or (goes_on and last == end)
+        from_edge = first < start or (first == start and to_edge)
+        left = MARGIN - HIGHLIGHT_REACH
+        right = self.get_width() - left
+        if not from_edge:
+            left = self._place(max(first, start)).x
+        if not to_edge:
+            right = self._place(last).x
+        if right > left:
+            box = _rect(left, top, right - left, bottom - top)
+            snapshot.append_color(color, box)
+
     def _draw_past_end(self, snapshot):
         """The current line and the caret, where there is no text yet."""
         height, above = self._row_height(), self.get_pixels_above_lines()
@@ -136,10 +206,11 @@ class NoteView(GtkSource.View):
         found = self.preview.decorations(start.get_offset())
         text = self.colors["text"]
         width = self.get_width() - 2 * MARGIN
+        # Halfway into the space above, so the text sits in the middle.
+        space = ROW_LINE if found.row_line else self.get_pixels_above_lines() / 2
         if found.current and not self.rows_past_end:
-            # Halfway into the space above, so the text sits in the middle.
-            space = ROW_LINE if found.row_line else self.get_pixels_above_lines() / 2
             self._draw_highlight(snapshot, top + space, height)
+        self._draw_highlights(snapshot, start, top, height, space)
         for depth, color in enumerate(found.quotes):
             bar = _rect(MARGIN + depth * QUOTE_INDENT, top, BAR_WIDTH, height)
             snapshot.append_color(faded(self.colors[color], 0.6), bar)

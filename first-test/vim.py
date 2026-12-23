@@ -19,6 +19,9 @@ CLIPBOARD = '"+'  # typed before a key such as y, it means the system clipboard
 # :s with any range, such as :s/a/b/ or :%s#a#b#g.
 SUBSTITUTE = re.compile(r":.*?s[^\w\s]")
 WRITING = set("iIaAoOpP")  # keys that put new text at the cursor
+EDITING = "iIaAoOsScCdDxXpPrRJ~.u&<>="  # what read-only mode refuses
+G_EDITING = "uU~?qJpPiI&"  # the same, after a g
+EDITING_KEYS = (Gdk.KEY_Delete, Gdk.KEY_KP_Delete, Gdk.KEY_Insert)
 # Such as diw or yi", or only iw in visual mode.
 TEXT_OBJECT = re.compile(r"(g[uU~]|[ydc<>=])?\d*([ia])(.?)", re.DOTALL)
 # What does the same to a selection as gu does before a motion.
@@ -35,10 +38,11 @@ class Vim:
 
     commands maps a name such as "w" to a function taking the argument text.
     Commands we don't know go on to the built-in ones (:s, :42, :noh...).
-    colors has the looks of a "block", a "match" and the "current" match.
+    colors has the looks of a search "match" and of the "current" match.
     set_raw_anchor is told where a block starts, so its lines can be shown raw.
     follow and back open links. They return False when there is nothing to do.
     reveal(True) must show all hidden text until reveal(False).
+    refuse is called for keys that would edit a view that is not editable.
     """
 
     def __init__(
@@ -51,6 +55,7 @@ class Vim:
         follow,
         back,
         reveal,
+        refuse,
     ):
         self._view = view
         self._commands = commands
@@ -58,6 +63,7 @@ class Vim:
         self._follow = follow
         self._back = back
         self._reveal = reveal
+        self._refuse = refuse
         # Yanks go to the clipboard, deleted text stays here. p pastes the newest.
         self._paste_clipboard = True
         self._repeat_pastes = False  # would . paste the clipboard?
@@ -66,9 +72,8 @@ class Vim:
         self._held = ""  # an operator the built-in vim has not seen yet
         self._context = GtkSource.VimIMContext.new()
         self._search = Search(view, colors, self._go_to, on_status)
-        self._block = VisualBlock(view, self._send_key, set_raw_anchor, colors["block"])
-        # Last, so that it shows on top of a selected block.
-        self._flash = YankFlash(view.get_buffer(), colors["match"])
+        self._block = VisualBlock(view, self._send_key, set_raw_anchor)
+        self._flash = YankFlash(view)
 
         keys = Gtk.EventControllerKey.new()
         keys.set_im_context(self._context)
@@ -79,6 +84,11 @@ class Vim:
         self._context.connect("execute-command", self._on_execute)
         self._context.connect("notify::command-bar-text", self._on_notify)
         self._context.connect("notify::command-text", self._on_notify)
+
+    @property
+    def inserting(self):
+        """Is text being typed into the note?"""
+        return bool(self._bar) and not self._in_visual and not self.typing
 
     @property
     def typing(self):
@@ -111,6 +121,12 @@ class Vim:
         other = Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK
         if state & other:
             return False
+        if not self._view.get_editable() and self._would_edit(keyval, char, ctrl):
+            if not self._bar and not self._block.active:
+                self._send_key(Gdk.KEY_Escape)  # forget a count or a register
+            self._keys.reset()
+            self._refuse()
+            return True
         if self._view.rows_past_end and not self._stays_past_end(keyval, char, ctrl):
             self._settle_past_end(keyval, char, ctrl)
         if ctrl and char == "C":
@@ -163,6 +179,19 @@ class Vim:
             return True
         return False
 
+    def _would_edit(self, keyval, char, ctrl):
+        """For read-only mode. GTK refuses to edit too, but without saying why."""
+        in_visual = self._in_visual
+        if self._bar and not in_visual:
+            return False  # a ":" line
+        if self._keys.waiting or self._block.waiting:
+            return self._keys.typed == "g" and char in tuple(G_EDITING)
+        if ctrl:
+            return char in tuple("raxzZ")
+        if (in_visual or self._block.active) and char in tuple("iaoO"):
+            return False  # they change the selection
+        return char in tuple(EDITING) or keyval in EDITING_KEYS
+
     def _stays_past_end(self, keyval, char, ctrl):
         """j, k, or a count for them."""
         if self._bar or self._block.active or ctrl:
@@ -175,6 +204,8 @@ class Vim:
         down = char == "j" or keyval == Gdk.KEY_Down
         up = char == "k" or keyval == Gdk.KEY_Up
         pending, rows = self._pending, self._view.rows_past_end
+        if not self._view.get_editable():
+            return False
         if not (down or up) or self._bar or self._block.active:
             return False
         if pending and not pending.isdigit():
@@ -205,7 +236,7 @@ class Vim:
         rows = self._view.rows_past_end
         self._view.go_past_end(0)
         if self._bar:
-            inserting = not self._in_visual and not self.typing
+            inserting = self.inserting
             writes = inserting and (char.isprintable() or char in "\r\t")
         else:
             writes = char in WRITING and not self._block.active and not self._pending
@@ -503,6 +534,9 @@ class Vim:
             return True
         action = self._commands.get(name)
         if action is None:
+            if SUBSTITUTE.match(command) and not self._view.get_editable():
+                self._refuse()
+                return True
             if SUBSTITUTE.match(command):
                 # The built-in :s miscounts hidden text and would replace the wrong
                 # characters. It runs right after this, so hide things again later.

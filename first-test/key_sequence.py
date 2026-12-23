@@ -15,6 +15,10 @@ class KeySequence:
     def __init__(self):
         self.reset()
 
+    @property
+    def waiting(self):
+        return self._waiting_for is not None
+
     def reset(self):
         self.typed = ""  # the command so far, such as di
         self._waiting_for = None  # or "key", "g" (what follows one) or "motion"

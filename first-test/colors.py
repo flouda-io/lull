@@ -12,8 +12,6 @@ from pathlib import Path
 
 from gi.repository import GtkSource
 
-SELECTION_STRENGTH = 0.3  # GtkSourceView decides this one
-
 # Our name: the names to try after lull_<our name>.
 FALLBACKS = {
     "background": ("view_bg_color", "window_bg_color"),
@@ -104,11 +102,7 @@ def to_hex(color):
 
 
 def source_scheme(colors):
-    """GtkSourceView only loads color schemes from files, so write one.
-
-    A selection without a text color is drawn at SELECTION_STRENGTH, and the text
-    keeps its own colors.
-    """
+    """GtkSourceView only loads color schemes from files, so write one."""
     bg, text = colors["background"], colors["text"]
     comment = _hex(
         (bg.red + text.red) / 2, (bg.green + text.green) / 2, (bg.blue + text.blue) / 2
@@ -121,7 +115,6 @@ def source_scheme(colors):
     xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <style-scheme id="lull" name="Lull" version="1.0">
   <style name="text" foreground="{text}" background="{bg}"/>
-  <style name="selection" background="{to_hex(colors["selection"])}"/>
   <style name="cursor" foreground="{accent}"/>
   <style name="search-match" foreground="{bg}" background="{accent}"/>
   <style name="def:comment" foreground="{comment}"/>
