@@ -75,6 +75,7 @@ The usual vim keys work. These are worth knowing:
 | `:dim` | show all markdown syntax |
 | `:hide` | hide it again |
 | `:retab` | turn the tabs in a note into 4 spaces each |
+| `:width 100` | make lines about 100 characters long, until you close Lull. Normal is 120 |
 
 Click below the end of a note, or keep pressing `j`, to write there. Lull adds the
 empty lines in between once you start.
@@ -103,6 +104,9 @@ and asks first, unless you only add new files.
 | create | `o` and a name. End it with `/` for a folder |
 | delete | `dd`. It goes to the trash |
 | drop the changes | `:e!` |
+
+`/` also finds what is in closed folders, and opens those from the second letter on.
+`Esc` while typing closes them again.
 
 Hidden files are not listed. Opening or closing a folder clears the undo history.
 

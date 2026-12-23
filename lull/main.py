@@ -50,7 +50,8 @@ label.suggestions { padding: 8px 12px; }
 .suggestions .chosen { background: alpha(currentColor, 0.12); }
 """
 TEXT_SIZE = 1.15  # compared to the desktop's normal text
-COLUMN_WIDTH = 760
+LINE_LENGTH = 120  # in characters, roughly, since letters differ in width
+LETTER_WIDTH = 7.9  # the average in pixels, at the normal text size
 TAB_WIDTH = 4  # in spaces, which is also what the Tab key types
 
 # A link to a heading that is being typed: [text](#head
@@ -103,6 +104,7 @@ class Window(Adw.ApplicationWindow):
 
         self._column = Adw.ClampScrollable(child=view)
         self._zoom = 0
+        self._line_length = LINE_LENGTH
         self._zoom_css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(
             self.get_display(),
@@ -177,6 +179,7 @@ class Window(Adw.ApplicationWindow):
                 "readonly": lambda _: self._set_mode("read-only"),
                 "source": lambda _: self._set_mode("source"),
                 "retab": lambda _: self._retab(),
+                "width": self._set_line_length,
                 "hide": lambda _: self._preview.set_hide_marks(True),
                 "dim": lambda _: self._preview.set_hide_marks(False),
             },
@@ -242,7 +245,21 @@ class Window(Adw.ApplicationWindow):
         size = TEXT_SIZE * factor
         self._zoom_css.load_from_string(f".note {{ font-size: {size:.3f}em; }}")
         # The column grows with the text, so lines keep about the same words.
-        self._column.set_maximum_size(round(COLUMN_WIDTH * factor))
+        letters = self._line_length * LETTER_WIDTH * factor
+        width = round(letters) + 2 * MARGIN
+        self._column.set_maximum_size(width)
+        # Otherwise it already gets narrower before the window is too small for it.
+        self._column.set_tightening_threshold(width)
+
+    def _set_line_length(self, typed):
+        """:width 100 makes lines about that many characters long."""
+        if typed:
+            if not typed.isdecimal() or not 40 <= int(typed) <= 200:
+                self.say("a number from 40 to 200, such as :width 100")
+                return
+            self._line_length = int(typed)
+            self._apply_zoom()
+        self.say(f"about {self._line_length} characters per line")
 
     # --- messages
 

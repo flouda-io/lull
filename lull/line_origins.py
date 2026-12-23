@@ -31,9 +31,10 @@ class LineOrigins:
         """Add lines from this row on."""
         self.of[row:row] = origins
 
-    def hide(self, first, last):
-        """Forget lines, but they may have been copied."""
-        self._hidden += self._named(range(first, last + 1))
+    def hide(self, first, last, remember):
+        """Take out lines. Remember them if they may have been copied."""
+        if remember:
+            self._hidden += self._named(range(first, last + 1))
         del self.of[first : last + 1]
 
     # Both of these run before the text itself changes.

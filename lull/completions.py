@@ -25,6 +25,7 @@ COMMANDS = (
     Suggestion("hide", "hide", "hide the syntax"),
     Suggestion("noh", "noh", "clear the search highlights"),
     Suggestion("retab", "retab", "turn tabs into spaces"),
+    Suggestion("width number", "width ", "characters per line", goes_on=True),
 )
 WITH_PATH = re.compile(r"(e!?|w!?|wq|x) +(.*)")
 

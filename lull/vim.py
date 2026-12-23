@@ -45,6 +45,7 @@ class Vim:
     They return False when there is nothing to do.
     suggestion_list shows what complete(typed) returns for a ":" line.
     mappings are more keys for normal mode: a character to a function.
+    before_search can add text before it is searched, see Search.
     reveal(True) must show all hidden text until reveal(False).
     refuse is called for keys that would edit a view that is not editable.
     """
@@ -64,6 +65,7 @@ class Vim:
         suggestion_list,
         complete,
         mappings,
+        before_search=None,
     ):
         self._view = view
         self._commands = commands
@@ -81,7 +83,7 @@ class Vim:
         self._register = ""  # a register typed before the current command
         self._held = ""  # an operator the built-in vim has not seen yet
         self._context = GtkSource.VimIMContext.new()
-        self._search = Search(view, colors, self._go_to, on_status)
+        self._search = Search(view, colors, self._go_to, on_status, before_search)
         self._block = VisualBlock(view, self._send_key, set_raw_anchor)
         self._flash = YankFlash(view)
         self._command_line = CommandLine(

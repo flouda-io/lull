@@ -3,6 +3,7 @@
 folder look like it."""
 
 import os
+from pathlib import Path
 
 from gi.repository import Gdk, Gio, GLib, Gtk, GtkSource, Pango
 
@@ -15,6 +16,7 @@ from lull.vim import Vim
 
 WIDTH = 300
 MOST_CHANGES = 12  # to list before applying them
+MOST_SEARCHED = 20000  # files, to stay quick when the folder is huge
 COMMANDS = (
     Suggestion("w", "w", "apply the changes"),
     Suggestion("wq", "wq", "apply them and close"),
@@ -33,8 +35,9 @@ class Explorer:
 
     def __init__(self, window, root, colors, scheme, match_colors, suggestion_list):
         self._window = window
-        self._root = root
+        self.root = root
         self._loaded = False
+        self._scroll_later = 0  # waiting for the panel to get its size
         self._shown = {}  # every path in the list as read from disk: is it a folder?
         self._open = set()  # folders whose contents are in the list
         self._changes = None  # waiting for a yes
@@ -109,8 +112,9 @@ class Explorer:
             suggestion_list=suggestion_list,
             complete=lambda typed: best(COMMANDS, typed, anywhere=False),
             mappings={"\\": window.close_explorer},
+            before_search=_SearchInFolders(self),
         )
-        buffer.connect("changed", lambda _: self._color())
+        buffer.connect("changed", self._on_changed)
         buffer.connect("end-user-action", self._on_edited)
 
     # --- what the window asks for
@@ -140,8 +144,8 @@ class Explorer:
         self.view.grab_focus()
         if not self._loaded:
             note = self._window.note_path
-            if note and self._root in note.parents:
-                self._open |= {path for path in note.parents if path != self._root}
+            if note and self.root in note.parents:
+                self._open |= {path for path in note.parents if path != self.root}
             self._load(note)
         elif not self.has_changes:
             self._load(self._cursor_path())
@@ -179,13 +183,17 @@ class Explorer:
                 GLib.idle_add(self._indent_new_line, priority=GLib.PRIORITY_HIGH)
         return self._vim.handle_key(keyval, state)
 
+    @property
+    def open_folders(self):
+        return self._open
+
     # --- the list
 
     def _load(self, place=None):
         """Read the folder again, and put the cursor on the line of a path."""
         self._loaded = True
         self._shown = {}
-        rows = self._list(self._root, 0)
+        rows = self._list(self.root, 0)
         buffer, origins = self._buffer, self._origins
         origins.paused = True
         # Undo must not go back to before this. It would be a list of old files.
@@ -212,7 +220,7 @@ class Explorer:
                 continue
             path = folder / name
             self._shown[path] = is_folder
-            text = " " * INDENT * depth + name + ("/" if is_folder else "")
+            text = _line_for(name, is_folder, depth)
             rows.append((text, path))
             if is_folder and path in self._open:
                 rows += self._list(path, depth + 1)
@@ -239,22 +247,34 @@ class Explorer:
         return self._origins.of[row] in self._open
 
     def _open_folder(self, row):
-        folder = self._origins.of[row]
-        if self._origins.of.count(folder) > 1:
+        if self._origins.of.count(self._origins.of[row]) > 1:
             self._window.say("this is a copy: :w first")
             return
-        self._open.add(folder)
-        rows = self._list(folder, _depth(self._texts()[row]) + 1)
-        if not rows:
-            return
-        text = "".join(f"\n{text}" for text, _ in rows)
-        self._change_quietly(lambda: self._buffer.insert(self._line_end(row), text))
-        self._origins.show(row + 1, [origin for _, origin in rows])
+        self._unfold(row)
         self._color()
         self._go_to(row)
 
     def _close(self, row):
         """Returns False if there are changes in the folder, which would be lost."""
+        if not self._fold(row):
+            self._window.say("there are changes in this folder: :w first")
+            return False
+        self._color()
+        self._go_to(row)
+        return True
+
+    def _unfold(self, row):
+        folder = self._origins.of[row]
+        self._open.add(folder)
+        rows = self._list(folder, _depth(self._line(row)) + 1)
+        if rows:
+            text = "".join(f"\n{text}" for text, _ in rows)
+            self._change_quietly(lambda: self._buffer.insert(self._line_end(row), text))
+            self._origins.show(row + 1, [origin for _, origin in rows])
+
+    def _fold(self, row, remember=True):
+        """Returns False if there are changes in the folder. remember its lines if they
+        may have been copied."""
         folder, texts = self._origins.of[row], self._texts()
         depth = _depth(texts[row])
         last = row
@@ -269,18 +289,15 @@ class Explorer:
             and _depth(texts[line]) - depth == len(origin.relative_to(folder).parts)
             for line, origin in zip(inside, origins, strict=True)
         ):
-            self._window.say("there are changes in this folder: :w first")
             return False
         self._open.discard(folder)
         for path in expected:
             self._open.discard(path)
             del self._shown[path]
         if inside:
-            self._origins.hide(row + 1, last)
+            self._origins.hide(row + 1, last, remember)
             ends = self._line_end(row), self._line_end(last)
             self._change_quietly(lambda: self._buffer.delete(*ends))
-        self._color()
-        self._go_to(row)
         return True
 
     def _change_quietly(self, change):
@@ -290,6 +307,23 @@ class Explorer:
         change()
         self._buffer.end_irreversible_action()
         self._origins.paused = False
+
+    def fold_for_search(self, fold, unfold):
+        """Close and open folders without moving the cursor. Those that were cut or
+        copied stay as they are."""
+        for folders, change in (
+            (sorted(fold, reverse=True), lambda row: self._fold(row, remember=False)),
+            (sorted(unfold), self._unfold),
+        ):
+            for folder in folders:
+                if self._origins.of.count(folder) == 1:
+                    change(self._origins.of.index(folder))
+        if fold or unfold:
+            self._color()
+
+    def _on_changed(self, _buffer):
+        if not self._origins.paused:
+            self._color()
 
     # --- editing help
 
@@ -342,7 +376,7 @@ class Explorer:
                 raise Problem(
                     f"there are several {name}, so I can't tell which this is"
                 )
-        return find_changes(self._root, texts, origins, self._shown)
+        return find_changes(self.root, texts, origins, self._shown)
 
     def _save(self, close_after=False):
         try:
@@ -359,7 +393,7 @@ class Explorer:
         if changes.size == len(changes.new):
             self._apply()  # nothing that is there already changes
             return
-        lines = changes.describe(self._root)
+        lines = changes.describe(self.root)
         if len(lines) > MOST_CHANGES:
             more = len(lines) - MOST_CHANGES
             lines = [*lines[:MOST_CHANGES], f"and {more} more"]
@@ -376,7 +410,7 @@ class Explorer:
         changes = self._changes
         self._stop_asking()
         try:
-            apply(self._root, changes, _trash)
+            apply(self.root, changes, _trash)
         except OSError as error:
             self._window.say(f"stopped: {error.strerror or error}")
             return
@@ -414,6 +448,10 @@ class Explorer:
             elif note and self._origins.of[row : row + 1] == [note]:
                 self._buffer.apply_tag(self._note_tag, *ends)
 
+    def _line(self, row):
+        ends = self._line_start(row), self._line_end(row)
+        return self._buffer.get_text(*ends, True)
+
     def _texts(self):
         return self._buffer.get_text(*self._buffer.get_bounds(), True).split("\n")
 
@@ -441,7 +479,61 @@ class Explorer:
         text = self._texts()[row]
         where.forward_chars(len(text) - len(text.lstrip(" ")))
         self._buffer.place_cursor(where)
+        if self.view.get_height():
+            self._scroll_to_cursor()
+        elif not self._scroll_later:
+            # Just opened. Scrolling in a panel without a size moves the text into its
+            # corner, over the margins.
+            self._scroll_later = self.view.add_tick_callback(self._on_frame)
+
+    def _on_frame(self, view, _clock):
+        if not view.get_height():
+            return GLib.SOURCE_CONTINUE
+        self._scroll_later = 0
+        self._scroll_to_cursor()
+        return GLib.SOURCE_REMOVE
+
+    def _scroll_to_cursor(self):
         self.view.scroll_to_mark(self._buffer.get_insert(), 0.1, False, 0, 0)
+
+
+class _SearchInFolders:
+    """Opens closed folders with a match in them. Those that no longer match while
+    typing goes on are closed again."""
+
+    def __init__(self, explorer):
+        self._explorer = explorer
+        self._found = []  # everything in the folder: the line it would get, and its path
+        self._opened = set()  # by the search that is being typed
+
+    def begin(self):
+        self._found = _find_everything(self._explorer.root)
+        self._opened = set()
+
+    def type(self, pattern):
+        wanted = self._closed_with_match(pattern, self._opened)
+        self._explorer.fold_for_search(self._opened - wanted, wanted - self._opened)
+        self._opened = wanted
+
+    def cancel(self):
+        self.type(None)
+
+    def repeat(self, pattern):
+        """After Enter, or for n. What is open now stays open."""
+        self._opened = set()
+        self._found = _find_everything(self._explorer.root)
+        self._explorer.fold_for_search((), self._closed_with_match(pattern, ()))
+
+    def _closed_with_match(self, pattern, opened):
+        """The folders to open, without those that were open before the search."""
+        if pattern is None:
+            return set()
+        root = self._explorer.root
+        folders = set()
+        for line, path in self._found:
+            if path.parent not in folders and pattern.search(line):
+                folders.update(one for one in path.parents if root in one.parents)
+        return folders - (self._explorer.open_folders - set(opened))
 
 
 class _ListView(NoteView):
@@ -474,6 +566,25 @@ class _Looks:
 
     def lay_out_tables(self):
         pass
+
+
+def _line_for(name, is_folder, depth):
+    return " " * INDENT * depth + name + ("/" if is_folder else "")
+
+
+def _find_everything(root):
+    """What the list would show with every folder open: lines and their paths."""
+    found = []
+    for place, folders, files in os.walk(root):
+        folders[:] = filter(_listable, folders)  # it goes on into these
+        folder = Path(place)
+        depth = len(folder.relative_to(root).parts)
+        for names, are_folders in ((folders, True), (files, False)):
+            for name in filter(_listable, names):
+                found.append((_line_for(name, are_folders, depth), folder / name))
+        if len(found) > MOST_SEARCHED:
+            break
+    return found
 
 
 def _depth(text):

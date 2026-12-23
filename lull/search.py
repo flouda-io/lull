@@ -14,13 +14,16 @@ from lull.typed_line import edit, is_escape
 
 
 class Search:
-    """go_to(offset) moves vim's cursor for real, on_change updates the status."""
+    """go_to(offset) moves vim's cursor for real, on_change updates the status.
+    before_search is told what will be searched for, so it can add text that was left
+    out: begin(), type(pattern), cancel(), and repeat(pattern) for a finished search."""
 
-    def __init__(self, view, colors, go_to, on_change):
+    def __init__(self, view, colors, go_to, on_change, before_search=None):
         self._view = view
         self._buffer = buffer = view.get_buffer()
         self._go_to = go_to
         self._on_change = on_change
+        self._before = before_search
         # Every match, and the one we would jump to. The later tag wins.
         self._match = buffer.create_tag(None, **colors["match"])
         self._current = buffer.create_tag(None, **colors["current"])
@@ -37,7 +40,11 @@ class Search:
         self._found = True
         self._history = []
         self._history_place = 0
-        self._start = None  # cursor, other end of the selection, scroll position
+        # Where the cursor and the other end of the selection were, and the scroll
+        # position. Marks, because before_search can move the text.
+        start = buffer.get_start_iter()
+        self._start = [buffer.create_mark(None, start, True) for _ in range(2)]
+        self._start_scroll = 0
         buffer.connect("changed", self._on_changed)
 
     @property
@@ -55,11 +62,12 @@ class Search:
         self._typed_backward = backward
         self._found = True
         self._history_place = len(self._history)
-        self._start = (
-            self._offset(self._buffer.get_insert()),
-            self._offset(self._buffer.get_selection_bound()),
-            self._view.get_vadjustment().get_value(),
-        )
+        marks = self._buffer.get_insert(), self._buffer.get_selection_bound()
+        for start, mark in zip(self._start, marks, strict=True):
+            self._buffer.move_mark(start, self._buffer.get_iter_at_mark(mark))
+        self._start_scroll = self._view.get_vadjustment().get_value()
+        if self._before:
+            self._before.begin()
         self._unhighlight()
         self._on_change()
 
@@ -86,9 +94,11 @@ class Search:
 
     def _change(self, typed):
         self._typed = typed
-        cursor, _, _ = self._start
-        matches = self._highlight(_compile(typed))
-        match = _next(matches, cursor, self._typed_backward)
+        pattern = _compile(typed)
+        if self._before:
+            self._before.type(pattern if len(typed) > 1 else None)
+        matches = self._highlight(pattern)
+        match = _next(matches, self._offset(self._start[0]), self._typed_backward)
         self._found = match is not None or not typed
         if match:
             self._buffer.apply_tag(self._current, *map(self._iter, match))
@@ -99,21 +109,23 @@ class Search:
 
     def _show(self, offset):
         """Look at a match. The cursor is only borrowed until Enter or Escape."""
-        cursor, other, _ = self._start
+        cursor, other = map(self._offset, self._start)
         where = self._iter(offset)
         end = where if cursor == other else self._iter(other)
         self._buffer.select_range(where, end)
         self._scroll()
 
     def _restore(self):
-        cursor, other, scroll = self._start
+        cursor, other = map(self._offset, self._start)
         self._buffer.select_range(self._iter(cursor), self._iter(other))
-        self._view.get_vadjustment().set_value(scroll)
+        self._view.get_vadjustment().set_value(self._start_scroll)
 
     def _cancel(self):
         self.typing = False
         self._view.set_typing_below(False)
         self._unhighlight()
+        if self._before:
+            self._before.cancel()
         self._restore()
         self._on_change()
 
@@ -138,6 +150,8 @@ class Search:
         """n and N. Shows the matches again if Escape hid them."""
         if self._pattern is None:
             return
+        if self._before:
+            self._before.repeat(self._pattern)
         matches = self._highlight(self._pattern)
         if not matches:
             return
