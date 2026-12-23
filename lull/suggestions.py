@@ -21,6 +21,102 @@ PREVIOUS = (Gdk.KEY_ISO_Left_Tab, Gdk.KEY_Up, Gdk.KEY_KP_Up)
 class Suggestion(NamedTuple):
     label: str  # what the list shows
     text: str  # what gets typed
+    detail: str = ""  # a few words about it
+    goes_on: bool = False  # is there more to type after it?
+
+
+class SuggestionList:
+    """The list itself. It does not know what it is for."""
+
+    def __init__(self, overlay, at_bottom=False):
+        self._options = []
+        self._chosen = 0
+        self._overlay = overlay
+        self._box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            halign=Gtk.Align.START,
+            valign=Gtk.Align.END if at_bottom else Gtk.Align.START,
+            visible=False,
+            can_target=False,
+        )
+        self._box.add_css_class("suggestions")
+        if at_bottom:
+            self._box.set_margin_start(GAP)
+            self._box.set_margin_bottom(GAP)
+        else:
+            self._box.add_css_class("note")  # the same text size
+        self._rows = []
+        for _ in range(MOST):
+            row = Gtk.Box(spacing=24)
+            label = Gtk.Label(
+                xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=48
+            )
+            detail = Gtk.Label(hexpand=True, halign=Gtk.Align.END)
+            detail.add_css_class("dim-label")
+            row.append(label)
+            row.append(detail)
+            self._rows.append((row, label, detail))
+            self._box.append(row)
+        overlay.add_overlay(self._box)
+
+    @property
+    def chosen(self):
+        """The chosen suggestion, or None while the list is hidden."""
+        return self._options[self._chosen] if self._options else None
+
+    def show(self, options):
+        """Show these, or nothing if there are none."""
+        same = options == self._options
+        self._options = options
+        for i, (row, label, detail) in enumerate(self._rows):
+            row.set_visible(i < len(options))
+            if i < len(options):
+                label.set_label(options[i].label)
+                detail.set_label(options[i].detail)
+                detail.set_visible(bool(options[i].detail))
+        self._box.set_visible(bool(options))
+        if options:
+            self._choose(self._chosen if same else 0)
+
+    def hide(self):
+        self.show([])
+
+    def step(self, keyval, shift):
+        """Tab and the arrows. True if the list used the key."""
+        if not self._options:
+            return False
+        if keyval in PREVIOUS or (keyval == Gdk.KEY_Tab and shift):
+            self._choose(self._chosen - 1)
+        elif keyval in NEXT:
+            self._choose(self._chosen + 1)
+        else:
+            return False
+        return True
+
+    def _choose(self, index):
+        self._chosen = index % len(self._options)
+        for i, (row, _, _) in enumerate(self._rows):
+            if i == self._chosen:
+                row.add_css_class("chosen")
+            else:
+                row.remove_css_class("chosen")
+
+    def place(self, x, top, bottom):
+        """Go below a piece of text, or above it if there is no room. Returns False
+        if that text is out of sight."""
+        room = self._overlay.get_height()
+        if not 0 <= top < room:
+            return False
+        self._box.set_margin_start(0)  # margins count as part of the size
+        self._box.set_margin_top(0)
+        _, size = self._box.get_preferred_size()
+        left = min(x - TEXT_INDENT, self._overlay.get_width() - size.width)
+        place = bottom + GAP
+        if place + size.height > room:
+            place = top - size.height - GAP
+        self._box.set_margin_start(max(0, round(left)))
+        self._box.set_margin_top(max(0, round(place)))
+        return True
 
 
 class Source(NamedTuple):
@@ -46,28 +142,10 @@ class Suggestions:
         self._overlay = overlay
         self._is_inserting = is_inserting
         self._sources = sources
+        self._list = SuggestionList(overlay)
         self._open = None
-        self._chosen = 0
         self._typed = False  # has the text changed since the last update?
         self._idle = 0
-
-        self._list = Gtk.Box(
-            orientation=Gtk.Orientation.VERTICAL,
-            halign=Gtk.Align.START,
-            valign=Gtk.Align.START,
-            visible=False,
-            can_target=False,
-        )
-        self._list.add_css_class("suggestions")
-        self._list.add_css_class("note")  # the same text size
-        self._rows = []
-        for _ in range(MOST):
-            row = Gtk.Label(
-                xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=48
-            )
-            self._rows.append(row)
-            self._list.append(row)
-        overlay.add_overlay(self._list)
 
         self._buffer.connect("changed", self._on_changed)
         self._buffer.connect("mark-set", self._on_mark_set)
@@ -79,18 +157,14 @@ class Suggestions:
         other = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK
         if self._open is None or state & other:
             return False
-        shift = state & Gdk.ModifierType.SHIFT_MASK
-        if keyval in PREVIOUS or (keyval == Gdk.KEY_Tab and shift):
-            self._choose(self._chosen - 1)
-        elif keyval in NEXT:
-            self._choose(self._chosen + 1)
-        elif keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+        if self._list.step(keyval, bool(state & Gdk.ModifierType.SHIFT_MASK)):
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             self._accept()
-        else:
-            if keyval == Gdk.KEY_Escape:
-                self._close()
-            return False
-        return True
+            return True
+        if keyval == Gdk.KEY_Escape:
+            self._close()
+        return False
 
     # --- noticing changes
 
@@ -133,14 +207,8 @@ class Suggestions:
         if found is None:
             self._close()
             return
-        same = self._open is not None and found.options == self._open.options
         self._open = found
-        for i, row in enumerate(self._rows):
-            row.set_visible(i < len(found.options))
-            if i < len(found.options):
-                row.set_label(found.options[i].label)
-        self._choose(self._chosen if same else 0)
-        self._list.set_visible(True)
+        self._list.show(found.options)
         self._move()
 
     def _find(self):
@@ -158,7 +226,7 @@ class Suggestions:
             typed = place["typed"]
             rest = source.after.match(after)
             rest = rest[0] if rest else ""
-            options = _best(source.find(), typed)
+            options = best(source.find(), typed)
             finished = rest == source.closing and [typed] == [o.text for o in options]
             if options and not finished:
                 offset = cursor.get_offset()
@@ -167,39 +235,20 @@ class Suggestions:
                 )
         return None
 
-    def _choose(self, index):
-        self._chosen = index % len(self._open.options)
-        for i, row in enumerate(self._rows):
-            if i == self._chosen:
-                row.add_css_class("chosen")
-            else:
-                row.remove_css_class("chosen")
-
     def _move(self):
-        """Put the list below the text it completes, or above if there is no room."""
+        """Put the list at the text it completes."""
         where = self._buffer.get_iter_at_offset(self._open.start)
         place = self._view.get_iter_location(where)
         x, y = self._view.buffer_to_window_coords(
             Gtk.TextWindowType.WIDGET, place.x, place.y
         )
         _, point = self._view.compute_point(self._overlay, Graphene.Point().init(x, y))
-        room = self._overlay.get_height()
-        if not 0 <= point.y < room:
+        if not self._list.place(point.x, point.y, point.y + place.height):
             self._close()  # scrolled out of sight
-            return
-        self._list.set_margin_start(0)  # margins count as part of the size
-        self._list.set_margin_top(0)
-        _, size = self._list.get_preferred_size()
-        left = min(point.x - TEXT_INDENT, self._overlay.get_width() - size.width)
-        top = point.y + place.height + GAP
-        if top + size.height > room:
-            top = point.y - size.height - GAP
-        self._list.set_margin_start(max(0, round(left)))
-        self._list.set_margin_top(max(0, round(top)))
 
     def _accept(self):
-        start, end, closing, options = self._open
-        text = options[self._chosen].text + closing
+        start, end, closing, _ = self._open
+        text = self._list.chosen.text + closing
         self._close()
         self._buffer.begin_user_action()
         self._buffer.delete(*map(self._buffer.get_iter_at_offset, (start, end)))
@@ -210,23 +259,28 @@ class Suggestions:
 
     def _close(self):
         self._open = None
-        self._list.set_visible(False)
+        self._list.hide()
 
 
-def _best(suggestions, typed):
-    """Those that contain what was typed. Matches at the start come first."""
+def best(suggestions, typed, texts=lambda one: (one.label, one.text), anywhere=True):
+    """Those that match what was typed, the closest first. anywhere also finds it in
+    the middle. texts says what to compare it with."""
     typed = typed.lower()
     ranked = []
     for suggestion in suggestions:
-        texts = [part.lower() for part in suggestion]
-        if any(text.startswith(typed) for text in texts):
+        found = [text.lower() for text in texts(suggestion)]
+        if typed in found:
             rank = 0
-        elif any(re.search(rf"\b{re.escape(typed)}", text) for text in texts):
+        elif any(text.startswith(typed) for text in found):
             rank = 1
-        elif any(typed in text for text in texts):
+        elif not anywhere:
+            continue
+        elif any(re.search(rf"\b{re.escape(typed)}", text) for text in found):
             rank = 2
+        elif any(typed in text for text in found):
+            rank = 3
         else:
             continue
         ranked.append((rank, suggestion))
-    ranked.sort(key=lambda pair: pair[0])  # equal ones stay in the note's order
+    ranked.sort(key=lambda pair: pair[0])  # equal ones stay in the given order
     return [suggestion for _, suggestion in ranked[:MOST]]

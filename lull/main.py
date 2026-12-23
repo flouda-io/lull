@@ -1,13 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Lull's first test: do vim keys feel right around hidden markdown marks?
+"""The window, and everything about files. bin/lull starts it."""
 
-    python first-test/main.py [note.md]
-
-One window, one note. This is an experiment, not the app.
-"""
-
+import argparse
 import re
-import sys
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -20,19 +15,20 @@ gi.require_version("Adw", "1")
 gi.require_version("GtkSource", "5")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, GtkSource, Pango
 
-from colors import (
+from lull.colors import (
     CodeHighlighter,
     faded,
     source_scheme,
     theme_colors,
 )
-from note_view import MARGIN, Caret, NoteView
-from preview import LivePreview
-from suggestions import Source, Suggestion, Suggestions
-from vim import Vim
+from lull.completions import complete
+from lull.files import note_path, read, write
+from lull.note_view import MARGIN, Caret, NoteView
+from lull.preview import LivePreview
+from lull.suggestions import Source, Suggestion, SuggestionList, Suggestions
+from lull.vim import Vim
 
-TEST_NOTES = Path(__file__).resolve().parent.parent / "test-notes"
-DEFAULT_NOTE = TEST_NOTES / "drafts" / "selinux.md"
+APP_ID = "net.flouda.Lull"
 
 # Sizes and spacing only. Every color comes from the user's theme.
 CSS = """
@@ -47,7 +43,7 @@ CSS = """
   color: @popover_fg_color;
   box-shadow: 0 2px 8px @popover_shade_color;
 }
-.suggestions label { padding: 3px 10px; border-radius: 6px; }
+.suggestions > box { padding: 3px 10px; border-radius: 6px; }
 .suggestions .chosen { background: alpha(currentColor, 0.12); }
 """
 TEXT_SIZE = 1.15  # compared to the desktop's normal text
@@ -72,13 +68,17 @@ ZOOM_KEYS = {
 
 
 class Window(Adw.ApplicationWindow):
-    def __init__(self, app, path):
-        super().__init__(application=app, title=path.name)
+    def __init__(self, app, folder, path=None):
+        """path can be a note that does not exist yet, or None for a nameless one."""
+        super().__init__(application=app)
         self.set_default_size(900, 900)
-        self._path = path
+        self._folder = folder  # where names typed after :e and :w start
+        self._path = None
         self._on_disk = None  # the file as we last read or wrote it
         self._message = ""
-        self._history = []  # where followed links came from: (path, offset)
+        # Where followed links came from, and where Ctrl+O came from: (path, offset).
+        self._history = []
+        self._undone = []
 
         self._buffer = GtkSource.Buffer()
         self._buffer.set_highlight_syntax(False)
@@ -131,7 +131,9 @@ class Window(Adw.ApplicationWindow):
         scheme = source_scheme(colors)
         self._buffer.set_style_scheme(scheme)
 
-        self._load(path)
+        self._show_note(None, "", None)
+        if path:
+            self._open(path)
         font = Adw.StyleManager.get_default().get_monospace_font_name()
         monospace = _font_family(font)
         highlighter = CodeHighlighter(scheme)
@@ -148,9 +150,12 @@ class Window(Adw.ApplicationWindow):
         self._vim = Vim(
             view,
             {
-                "w": lambda _: self._save(),
-                "w!": lambda _: self._save(force=True),
-                "wq": lambda _: self._save() and self._quit(),
+                "w": self._save,
+                "w!": lambda name: self._save(name, force=True),
+                "wq": lambda name: self._save(name) and self._quit(),
+                "x": lambda name: self._save(name) and self._quit(),
+                "e": self._edit,
+                "e!": lambda name: self._edit(name, force=True),
                 "q": lambda _: self._quit(),
                 "q!": lambda _: self._quit(force=True),
                 # The same for now, with only one note open.
@@ -180,6 +185,9 @@ class Window(Adw.ApplicationWindow):
             self._go_back,
             self._preview.reveal,
             lambda: self._say("read-only (:normal to edit)"),
+            self._go_forward,
+            SuggestionList(overlay, at_bottom=True),
+            lambda typed: complete(typed, self._folder),
         )
 
         self._suggestions = Suggestions(
@@ -248,25 +256,48 @@ class Window(Adw.ApplicationWindow):
 
     # --- the file
 
-    def _load(self, path):
-        """Show a note. Returns False, and changes nothing, if that fails."""
+    def _open(self, path):
+        """Show a note, or start it if it doesn't exist yet. Returns False, and
+        changes nothing, if that fails."""
         try:
-            data = path.read_bytes()
-            text = data.decode()
+            data = read(path)
+            text = data.decode() if data is not None else ""
         except OSError as error:
             self._say(f"can't open {path.name}: {error.strerror}")
             return False
         except UnicodeDecodeError:
             self._say(f"can't open {path.name}: not a text file")
             return False
+        self._show_note(path, text, data)
+        if data is None:
+            self._say(f"new note: {path.name}")
+        return True
+
+    def _show_note(self, path, text, data):
+        # There is no way back to a note that never got a name.
+        for places in (self._history, self._undone):
+            places[:] = [place for place in places if place[0]]
         self._path, self._on_disk = path, data
-        self.set_title(path.name)
+        self.set_title(path.name if path else "new note")
         self._buffer.begin_irreversible_action()
         self._buffer.set_text(text)
         self._buffer.end_irreversible_action()
         self._buffer.set_modified(False)
         self._buffer.place_cursor(self._buffer.get_start_iter())
-        return True
+
+    def _edit(self, name="", force=False):
+        """:e opens a note by name. Without one, it reads this note again."""
+        path = note_path(self._folder, name) if name else self._path
+        if path is None:
+            self._say("open what? :e name")
+            return
+        if self._buffer.get_modified() and not force:
+            self._say("unsaved changes: :w first, or :e! to drop them")
+            return
+        came_from = (self._path, self._cursor_offset())
+        if self._open(path) and came_from[0] not in (None, path):
+            self._history.append(came_from)
+            self._undone.clear()
 
     # --- links
 
@@ -286,13 +317,12 @@ class Window(Adw.ApplicationWindow):
         name, _, anchor = target.partition("#")
         path = self._path
         if name:
-            path = (self._path.parent / unquote(name)).resolve()
-            if not path.suffix:
-                path = path.with_suffix(".md")
+            path = note_path(path.parent if path else self._folder, unquote(name))
         came_from = (self._path, self._cursor_offset())
         if not self._switch_to(path):
             return True
         self._history.append(came_from)
+        self._undone.clear()
         if anchor:
             # In another note, no heading comes before the link.
             after = came_from[1] if path == came_from[0] else 0
@@ -304,11 +334,20 @@ class Window(Adw.ApplicationWindow):
         return True
 
     def _go_back(self):
-        if not self._history:
+        return self._travel(self._history, self._undone)
+
+    def _go_forward(self):
+        return self._travel(self._undone, self._history)
+
+    def _travel(self, places, way_back):
+        if not places:
             return False
-        path, offset = self._history[-1]
+        here = (self._path, self._cursor_offset())
+        path, offset = places[-1]
         if self._switch_to(path):
-            self._history.pop()
+            places.pop()
+            if here[0] or path is None:
+                way_back.append(here)
             self._show_offset(offset)
         return True
 
@@ -321,7 +360,7 @@ class Window(Adw.ApplicationWindow):
         if self._buffer.get_modified():
             self._say("unsaved changes: :w before opening another note")
             return False
-        return self._load(path)
+        return self._open(path)
 
     def _suggest_headings(self):
         return [Suggestion(*anchor) for anchor in self._preview.anchors()]
@@ -362,24 +401,36 @@ class Window(Adw.ApplicationWindow):
 
     # --- saving and closing
 
-    def _save(self, force=False):
-        if not self._path.is_relative_to(TEST_NOTES):
-            self._say("not saved: this test only writes inside test-notes")
+    def _save(self, name="", force=False):
+        """:w, or :w name. That names a new note, or saves a copy of another one."""
+        path = note_path(self._folder, name) if name else self._path
+        if path is None:
+            self._say("this note has no name yet: :w name")
             return False
+        known = self._on_disk if path == self._path else None
         try:
-            if not force and self._path.read_bytes() != self._on_disk:
-                self._say("not saved: the file changed on disk (:w! overwrites it)")
+            there = read(path)
+            if not force and there is not None and there != known:
+                why = "already exists" if known is None else "changed on disk"
+                self._say(f"not saved: {path.name} {why} (:w! overwrites it)")
                 return False
             start, end = self._buffer.get_bounds()
             # True: include hidden characters. Leaving them out would lose text.
             data = self._buffer.get_text(start, end, True).encode()
-            self._path.write_bytes(data)
+            write(path, data)
         except OSError as error:
             self._say(f"not saved: {error.strerror}")
             return False
-        self._on_disk = data
+        if self._path not in (None, path):
+            self._say(f"copy saved: {path.name}")
+            return True
+        if self._path is None:
+            for places in (self._history, self._undone):
+                places[:] = [(place[0] or path, place[1]) for place in places]
+        self._path, self._on_disk = path, data
+        self.set_title(path.name)
         self._buffer.set_modified(False)
-        self._say("saved")
+        self._say(f"saved: {path.name}" if name else "saved")
         return True
 
     def _quit(self, force=False):
@@ -400,12 +451,21 @@ def _font_family(font_name):
 
 
 def main():
-    path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_NOTE
-    if not path.is_file():
-        sys.exit(f"no such note: {path}")
+    parser = argparse.ArgumentParser(prog="lull", description="A calm markdown editor.")
+    parser.add_argument(
+        "path",
+        nargs="?",
+        default=".",
+        help="a note, or a folder to start a new note in (default: this folder)",
+    )
+    path = note_path(Path.cwd(), parser.parse_args().path)
+    folder, note = (path, None) if path.is_dir() else (path.parent, path)
+    if not folder.is_dir():
+        parser.error(f"no such folder: {folder}")
 
-    # No app ID yet: net.flouda.Lull still needs a yes.
-    app = Adw.Application(flags=Gio.ApplicationFlags.NON_UNIQUE)
+    # Every window is its own process for now, so one can't take down the others.
+    flags = Gio.ApplicationFlags.NON_UNIQUE
+    app = Adw.Application(application_id=APP_ID, flags=flags)
 
     def activate(app):
         provider = Gtk.CssProvider()
@@ -415,10 +475,7 @@ def main():
             provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
         )
-        Window(app, path).present()
+        Window(app, folder, note).present()
 
     app.connect("activate", activate)
-    app.run([])
-
-
-main()
+    return app.run([])

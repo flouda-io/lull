@@ -10,6 +10,8 @@ from bisect import bisect_left, bisect_right
 
 from gi.repository import Gdk, GLib
 
+from lull.typed_line import edit, is_escape
+
 
 class Search:
     """go_to(offset) moves vim's cursor for real, on_change updates the status."""
@@ -29,7 +31,7 @@ class Search:
         self._idle = 0
 
         self.typing = False
-        self._view.set_searching(False)
+        self._view.set_typing_below(False)
         self._typed = ""
         self._typed_backward = False
         self._found = True
@@ -48,7 +50,7 @@ class Search:
 
     def begin(self, backward):
         self.typing = True
-        self._view.set_searching(True)
+        self._view.set_typing_below(True)
         self._typed = ""
         self._typed_backward = backward
         self._found = True
@@ -63,23 +65,18 @@ class Search:
 
     def type(self, keyval, char, ctrl):
         """Take one key of the search being typed."""
-        if keyval == Gdk.KEY_Escape or (ctrl and char in ("[", "c")):
+        if is_escape(keyval, char, ctrl):
             self._cancel()
         elif keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             self._accept()
-        elif keyval == Gdk.KEY_BackSpace or (ctrl and char == "h"):
-            if self._typed:
-                self._change(self._typed[:-1])
-            else:
-                self._cancel()
-        elif ctrl and char == "u":
-            self._change("")
-        elif ctrl and char == "w":
-            self._change(re.sub(r"(\w+|[^\w\s]+|)\s*$", "", self._typed, count=1))
         elif keyval in (Gdk.KEY_Up, Gdk.KEY_Down):
             self._recall(-1 if keyval == Gdk.KEY_Up else 1)
-        elif not ctrl and char.isprintable():
-            self._change(self._typed + char)
+        else:
+            typed = edit(self._typed, keyval, char, ctrl)
+            if typed is None:
+                self._cancel()
+            elif typed != self._typed:
+                self._change(typed)
 
     def _recall(self, step):
         place = self._history_place + step
@@ -115,14 +112,14 @@ class Search:
 
     def _cancel(self):
         self.typing = False
-        self._view.set_searching(False)
+        self._view.set_typing_below(False)
         self._unhighlight()
         self._restore()
         self._on_change()
 
     def _accept(self):
         self.typing = False
-        self._view.set_searching(False)
+        self._view.set_typing_below(False)
         typed = self._typed
         self._restore()  # so that vim remembers where the jump started
         if typed:

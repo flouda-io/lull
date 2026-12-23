@@ -7,7 +7,7 @@ each sign and stretches or squeezes the spaces around it. The text stays as it i
 
 from gi.repository import Pango
 
-from text_layout import TextLayout
+from lull.text_layout import TextLayout
 
 # Compared to the font's size:
 LEVEL = 1.9  # how far a nested list moves to the right

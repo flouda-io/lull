@@ -2,9 +2,9 @@
 """The text area. Draws everything that isn't text: bullets, checkboxes, quote
 bars, rules, the guides beside nested lists, and the current line."""
 
-from gi.repository import GLib, Graphene, Gsk, Gtk, GtkSource
+from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk, GtkSource
 
-from colors import faded
+from lull.colors import faded
 
 MARGIN = 24
 QUOTE_INDENT = 18
@@ -23,10 +23,11 @@ class NoteView(GtkSource.View):
     colors = None
     _font = None  # what lists and tables were last measured with
     _measured_size = (0, 0)
-    _searching = False
+    _typing_below = False
     _caret_away = False
     _caret_was_visible = True
     _rows_past_end = 0  # how far below the last line was clicked
+    _odd_frame = False
 
     def __init__(self, **properties):
         super().__init__(**properties)
@@ -40,9 +41,9 @@ class NoteView(GtkSource.View):
 
     # --- the caret
 
-    def set_searching(self, searching):
-        """Hide the caret here while a search is typed in the bottom line."""
-        self._searching = searching
+    def set_typing_below(self, typing):
+        """Hide the caret here while something is typed in the bottom line."""
+        self._typing_below = typing
         self._update_caret()
 
     @property
@@ -76,7 +77,7 @@ class NoteView(GtkSource.View):
     def _update_caret(self):
         # Below the last line we draw the caret ourselves. Vim hides it too at times,
         # for ":" and some selections, so put back what was there.
-        away = self._searching or bool(self._rows_past_end)
+        away = self._typing_below or bool(self._rows_past_end)
         if away and not self._caret_away:
             self._caret_was_visible = self.get_cursor_visible()
             self.set_cursor_visible(False)
@@ -109,6 +110,7 @@ class NoteView(GtkSource.View):
         if layer != Gtk.TextViewLayer.BELOW_TEXT or self.preview is None:
             return
         self._check_font()
+        self._repaint_all(snapshot)
         visible = self.get_visible_rect()
         where, _ = self.get_line_at_y(visible.y)
         while True:
@@ -121,6 +123,15 @@ class NoteView(GtkSource.View):
 
         if self.rows_past_end:
             self._draw_past_end(snapshot)
+
+    def _repaint_all(self, snapshot):
+        """GTK only repaints where something changed, and measures letters a little
+        too small for that, so specks of old text would stay behind. A see-through
+        layer that is different every time makes it repaint the whole note."""
+        self._odd_frame = not self._odd_frame
+        layer = Gdk.RGBA(red=float(self._odd_frame), alpha=0)
+        top = self.get_visible_rect().y
+        snapshot.append_color(layer, _rect(0, top, self.get_width(), self.get_height()))
 
     def set_highlight(self, name, ranges):
         """Color pieces of text, given as pairs of offsets. name is one of the

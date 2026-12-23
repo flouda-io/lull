@@ -9,8 +9,8 @@ from typing import NamedTuple
 
 from gi.repository import Pango
 
-from note_view import QUOTE_INDENT, ROW_SPACE
-from text_layout import TextLayout
+from lull.note_view import QUOTE_INDENT, ROW_SPACE
+from lull.text_layout import TextLayout
 
 LEAD = "| "  # the room before the first column
 GAP = " | "  # the room between columns

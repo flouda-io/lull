@@ -5,11 +5,12 @@ import re
 
 from gi.repository import Gdk, GLib, GObject, Gtk, GtkSource
 
-import text_objects
-from key_sequence import KeySequence
-from search import Search
-from vim_block import VisualBlock
-from yank_flash import YankFlash
+from lull import text_objects
+from lull.command_line import CommandLine
+from lull.key_sequence import KeySequence
+from lull.search import Search
+from lull.vim_block import VisualBlock
+from lull.yank_flash import YankFlash
 
 # Keys that fill vim's own register, so p stops pasting the last block.
 YANKING = set("ydcxsYDCXS")
@@ -40,7 +41,9 @@ class Vim:
     Commands we don't know go on to the built-in ones (:s, :42, :noh...).
     colors has the looks of a search "match" and of the "current" match.
     set_raw_anchor is told where a block starts, so its lines can be shown raw.
-    follow and back open links. They return False when there is nothing to do.
+    follow opens links, back and forward move between the places they were used.
+    They return False when there is nothing to do.
+    suggestion_list shows what complete(typed) returns for a ":" line.
     reveal(True) must show all hidden text until reveal(False).
     refuse is called for keys that would edit a view that is not editable.
     """
@@ -56,12 +59,16 @@ class Vim:
         back,
         reveal,
         refuse,
+        forward,
+        suggestion_list,
+        complete,
     ):
         self._view = view
         self._commands = commands
         self._on_status = on_status
         self._follow = follow
         self._back = back
+        self._forward = forward
         self._reveal = reveal
         self._refuse = refuse
         # Yanks go to the clipboard, deleted text stays here. p pastes the newest.
@@ -74,6 +81,9 @@ class Vim:
         self._search = Search(view, colors, self._go_to, on_status)
         self._block = VisualBlock(view, self._send_key, set_raw_anchor)
         self._flash = YankFlash(view)
+        self._command_line = CommandLine(
+            view, suggestion_list, complete, self._run_command, on_status
+        )
 
         keys = Gtk.EventControllerKey.new()
         keys.set_im_context(self._context)
@@ -93,13 +103,16 @@ class Vim:
     @property
     def typing(self):
         """Is the bottom line being typed in, by a search or a ":" command?"""
-        return self._search.typing or self._bar.startswith(":")
+        ours = self._search.typing or self._command_line.typing
+        return ours or self._bar.startswith(":")
 
     @property
     def status(self):
         """The mode or the line being typed, then a remark or a half-typed command."""
         if self._search.typing:
             return self._search.status
+        if self._command_line.typing:
+            return self._command_line.status
         bar = self._bar
         if not bar:
             bar = "visual block" if self._block.active else "normal"
@@ -115,6 +128,12 @@ class Vim:
         if self._search.typing:
             if char or keyval in (Gdk.KEY_Up, Gdk.KEY_Down):
                 self._search.type(keyval, char, ctrl)
+            return True
+
+        if self._command_line.typing:
+            if not _is_modifier(keyval):
+                shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
+                self._command_line.type(keyval, char, ctrl, shift)
             return True
 
         self._finish_block_insert()
@@ -171,7 +190,16 @@ class Vim:
                 self._block.start()
                 self._on_status()
                 return True
+            if char == "i":
+                return self._forward()
             return char == "o" and self._back()
+        if keyval == Gdk.KEY_Tab:  # the same as Ctrl+I, as in a terminal
+            if not self._forward():
+                self._send_key(Gdk.KEY_i, ctrl=True)
+            return True
+        if char == ":":
+            self._command_line.begin()
+            return True
         if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             return self._follow()
         if char in ("p", "P") and self._block.register:
@@ -488,8 +516,9 @@ class Vim:
     def _pending(self):
         return self._context.get_command_text() or ""
 
-    def _send_key(self, keyval):
+    def _send_key(self, keyval, ctrl=False):
         """Press a key in the built-in input, with Shift if it needs that."""
+        held = Gdk.ModifierType.CONTROL_MASK if ctrl else Gdk.ModifierType(0)
         display = self._view.get_display()
         found, keys = display.map_keyval(keyval)
         for key in sorted(keys, key=lambda key: key.level) if found else ():
@@ -500,7 +529,7 @@ class Vim:
                     display.get_default_seat().get_keyboard(),
                     0,
                     key.keycode,
-                    Gdk.ModifierType(key.level),  # 1 is Shift
+                    held | Gdk.ModifierType(key.level),  # 1 is Shift
                     key.group,
                 )
         return False
@@ -519,6 +548,11 @@ class Vim:
     def _follow_once(self):
         self._follow()
         return GLib.SOURCE_REMOVE
+
+    def _run_command(self, command):
+        if not self._on_execute(self._context, command):
+            self._context.execute_command(command)
+        self._on_status()
 
     def _on_execute(self, _context, command):
         if command == "gd":

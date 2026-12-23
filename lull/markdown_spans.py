@@ -4,7 +4,7 @@
 import re
 from typing import NamedTuple
 
-from treesitter import Grammar, Point, node_range, range_without_children
+from lull.treesitter import Grammar, Point, node_range, range_without_children
 
 DEEPEST_QUOTE = 4
 TASKS = {"todo", "done", "dropped"}  # - [ ], - [x] and - [-]

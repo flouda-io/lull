@@ -6,8 +6,7 @@ The name is the test: if something doesn't belong in an app called Lull, it
 doesn't go in.
 
 > [!NOTE]
-> This is an early experiment, not the finished app. It opens one note at a time
-> and only saves inside `test-notes/`.
+> Lull is young. It shows one note per window, and has no way to search a folder yet.
 
 ## What works
 
@@ -28,15 +27,19 @@ Lull is developed on Arch Linux with Hyprland. Install what it needs:
 sudo pacman -S --needed python python-gobject gtk4 libadwaita gtksourceview5 tree-sitter tree-sitter-markdown
 ```
 
-Make a note and open it, from the root of this repository:
+Put the `lull` command in your path, from the root of this repository:
 
 ```bash
-mkdir -p test-notes && touch test-notes/hello.md
-python first-test/main.py test-notes/hello.md
+ln -s "$PWD/bin/lull" ~/.local/bin/lull
 ```
 
-Git ignores `test-notes/`. Use copies of your notes there, not the originals.
-There is no autosave, so remember `:w`.
+| Command | What it opens |
+| --- | --- |
+| `lull` | a new note in the current folder |
+| `lull ~/notes` | a new note in that folder |
+| `lull ideas.md` | that note, or a new one with that name |
+
+You can leave out `.md`. There is no autosave, so remember `:w`.
 
 ## Keys
 
@@ -46,6 +49,7 @@ The usual vim keys work. These are worth knowing:
 | --- | --- |
 | `Enter` or `gd` | follow the link under the cursor, or the only one on the line |
 | `Ctrl+O` | go back |
+| `Ctrl+I` or `Tab` | go forward again |
 | `%` | jump between matching brackets or quotes |
 | `/` `?` `n` `N` `*` `#` | search |
 | `Esc` | clear the search highlights |
@@ -58,7 +62,11 @@ The usual vim keys work. These are worth knowing:
 | Command | What it does |
 | --- | --- |
 | `:w` `:q` `:wq` | save, quit, or both |
-| `:w!` | save even if the file changed on disk |
+| `:w name` | name a new note, or save a copy of this one |
+| `:w!` | save even if the file changed on disk or already exists |
+| `:e name` | open a note, or start a new one, in the folder Lull was opened in |
+| `:e` | read this note from disk again |
+| `:e!` | the same, and drop unsaved changes |
 | `:q!` | quit and drop unsaved changes |
 | `:read-only` | never show the source, and refuse edits |
 | `:source` | show nothing but the plain markdown text |
@@ -72,6 +80,9 @@ empty lines in between once you start.
 
 Type `[text](#` and a letter to get a list of matching headings. `Tab` and `Shift+Tab`,
 or the arrow keys, move through it. `Enter` puts the chosen one in, and `Esc` closes it.
+
+The `:` line completes commands, and paths after `:e` and `:w`, in the same way. With
+no list open, `↑` and `↓` bring back earlier commands.
 
 Search patterns are Python regular expressions, and case-sensitive. Start one with
 `(?i)` to ignore case.
@@ -96,11 +107,11 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 
 ## The code
 
-Everything is in `first-test/`:
+`bin/lull` starts it. Everything else is in `lull/`:
 
 | File | Job |
 | --- | --- |
-| `main.py` | the window, files, links and commands |
+| `main.py` | the command line, the window, files, links and commands |
 | `preview.py` | styles the text and hides syntax |
 | `markdown_spans.py` | finds out what is what in the markdown |
 | `treesitter.py` | talks to the tree-sitter library |
@@ -114,8 +125,12 @@ Everything is in `first-test/`:
 | `text_objects.py` | finds what `iw`, `i"` or `%` mean |
 | `vim_block.py` | visual block mode |
 | `yank_flash.py` | lights up yanked text for a moment |
+| `command_line.py` | the `:` line |
+| `completions.py` | what the `:` line suggests |
 | `search.py` | search |
-| `suggestions.py` | the list that helps to finish links |
+| `typed_line.py` | the editing keys those two lines share |
+| `suggestions.py` | the list of suggestions, and when links get one |
+| `files.py` | names, reading and writing of notes |
 
 ## Not planned
 

@@ -12,11 +12,11 @@ from typing import NamedTuple
 
 from gi.repository import Gdk, GLib, Pango
 
-from colors import faded
-from list_layout import ListLayout
-from markdown_spans import CALLOUTS, DEEPEST_QUOTE, parse
-from note_view import MARGIN, QUOTE_INDENT
-from table_layout import TableLayout
+from lull.colors import faded
+from lull.list_layout import ListLayout
+from lull.markdown_spans import CALLOUTS, DEEPEST_QUOTE, parse
+from lull.note_view import MARGIN, QUOTE_INDENT
+from lull.table_layout import TableLayout
 
 HEADING_SCALES = {"h1": 1.6, "h2": 1.4, "h3": 1.25, "h4": 1.15, "h5": 1.05, "h6": 1.0}
 
