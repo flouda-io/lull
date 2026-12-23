@@ -21,7 +21,7 @@ CASES = {"~": str.swapcase, "u": str.lower, "U": str.upper}
 
 
 class VisualBlock:
-    def __init__(self, view, send_key, set_raw_anchor):
+    def __init__(self, view, send_key, set_raw_anchor, memory):
         self._view = view
         self._buffer = view.get_buffer()
         self._send_key = send_key
@@ -30,7 +30,7 @@ class VisualBlock:
             None, self._buffer.get_start_iter(), True
         )
         self.active = False
-        self.register = []  # the lines of the last block yank or delete
+        self._memory = memory
         self._to_line_end = False  # after $, the block reaches every line's end
         self._waiting = ""  # a key such as f or r that needs one more
         self._insert = None  # what to repeat when insert mode ends
@@ -176,7 +176,7 @@ class VisualBlock:
         return [(start.get_offset(), end.get_offset()) for start, end in self._parts()]
 
     def _yank(self):
-        self.register = [
+        self._memory.block = [
             self._buffer.get_text(start, end, True) for start, end in self._parts()
         ]
 
@@ -249,10 +249,10 @@ class VisualBlock:
         first, column = cursor.get_line(), cursor.get_line_offset()
         if after and not cursor.ends_line():
             column += 1
-        width = max(len(text) for text in self.register)
+        width = max(len(text) for text in self._memory.block)
 
         self._buffer.begin_user_action()
-        for line, text in enumerate(self.register, first):
+        for line, text in enumerate(self._memory.block, first):
             if line >= self._buffer.get_line_count():
                 self._buffer.insert(self._buffer.get_end_iter(), "\n")
             if text:

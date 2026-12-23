@@ -136,13 +136,13 @@ class _Open(NamedTuple):
 class Suggestions:
     """is_inserting tells if text is being typed, so nothing pops up otherwise."""
 
-    def __init__(self, view, overlay, is_inserting, sources):
+    def __init__(self, view, overlay, suggestion_list, is_inserting, sources):
         self._view = view
         self._buffer = view.get_buffer()
         self._overlay = overlay
         self._is_inserting = is_inserting
         self._sources = sources
-        self._list = SuggestionList(overlay)
+        self._list = suggestion_list
         self._open = None
         self._typed = False  # has the text changed since the last update?
         self._idle = 0
@@ -165,6 +165,10 @@ class Suggestions:
         if keyval == Gdk.KEY_Escape:
             self._close()
         return False
+
+    def close(self):
+        if self._open:
+            self._close()
 
     # --- noticing changes
 
@@ -258,8 +262,9 @@ class Suggestions:
         self._view.scroll_mark_onscreen(self._buffer.get_insert())
 
     def _close(self):
-        self._open = None
-        self._list.hide()
+        if self._open:  # or the list may belong to another note
+            self._open = None
+            self._list.hide()
 
 
 def best(suggestions, typed, texts=lambda one: (one.label, one.text), anywhere=True):

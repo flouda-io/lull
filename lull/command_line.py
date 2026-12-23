@@ -13,7 +13,7 @@ class CommandLine:
     """complete(typed) returns suggestions, which suggestion_list shows. run gets the
     finished command, with its colon. on_change updates the status."""
 
-    def __init__(self, view, suggestion_list, complete, run, on_change):
+    def __init__(self, view, suggestion_list, complete, run, on_change, memory):
         self._view = view
         self._list = suggestion_list
         self._complete = complete
@@ -21,7 +21,7 @@ class CommandLine:
         self._on_change = on_change
         self.typing = False
         self._typed = ""
-        self._history = []
+        self._history = memory.commands
         self._history_place = 0
 
     @property

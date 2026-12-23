@@ -12,9 +12,15 @@ COMMANDS = (
     Suggestion("w", "w", "save"),
     Suggestion("w name", "w ", "save under a name", goes_on=True),
     Suggestion("w!", "w!", "save, whatever is on disk"),
-    Suggestion("wq", "wq", "save and close"),
-    Suggestion("q", "q", "close"),
-    Suggestion("q!", "q!", "close and drop changes"),
+    Suggestion("wa", "wa", "save all notes"),
+    Suggestion("wq", "wq", "save and close Lull"),
+    Suggestion("wqa", "wqa", "save all notes and close Lull"),
+    Suggestion("q", "q", "close Lull"),
+    Suggestion("q!", "q!", "close Lull and drop changes here"),
+    Suggestion("qa!", "qa!", "close Lull and drop all changes"),
+    Suggestion("bd", "bd", "close this note"),
+    Suggestion("bd!", "bd!", "close it and drop changes"),
+    Suggestion("new", "new", "start an empty note"),
     Suggestion("e", "e", "read again from disk"),
     Suggestion("e name", "e ", "open or start a note", goes_on=True),
     Suggestion("e!", "e!", "read again and drop changes"),
@@ -27,7 +33,7 @@ COMMANDS = (
     Suggestion("retab", "retab", "turn tabs into spaces"),
     Suggestion("width number", "width ", "characters per line", goes_on=True),
 )
-WITH_PATH = re.compile(r"(e!?|w!?|wq|x) +(.*)")
+WITH_PATH = re.compile(r"(e!?|new|w!?|wq|x) +(.*)")
 
 
 def complete(typed, folder):
@@ -46,7 +52,7 @@ def _paths(command, name, folder):
     well, or there would be no way to use a new one."""
     last = name.rpartition("/")[2]
     inside = name[: len(name) - len(last)]  # the folders typed so far
-    opening = command.startswith("e")
+    opening = command.startswith(("e", "new"))
     options = []
     with os.scandir(folder / Path(inside).expanduser()) as entries:
         for entry in sorted(entries, key=lambda entry: entry.name.lower()):

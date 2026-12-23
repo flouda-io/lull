@@ -131,7 +131,9 @@ class LivePreview:
             buffer.create_mark(None, start, False),
         )
 
+        self._on_clock = None  # the frame clock and the handler on it
         view.connect("realize", self._on_realize)
+        view.connect("unrealize", self._on_unrealize)
         buffer.connect_after("insert-text", self._on_insert)
         buffer.connect_after("delete-range", self._on_delete)
         buffer.connect("changed", self._on_changed)
@@ -208,7 +210,15 @@ class LivePreview:
             clock.request_phase(Gdk.FrameClockPhase.UPDATE)
 
     def _on_realize(self, view):
-        view.get_frame_clock().connect("update", lambda _clock: self.flush())
+        clock = view.get_frame_clock()
+        self._on_clock = clock, clock.connect("update", lambda _clock: self.flush())
+
+    def _on_unrealize(self, _view):
+        """The clock belongs to the window, and would keep a closed note alive."""
+        if self._on_clock:
+            clock, handler = self._on_clock
+            clock.disconnect(handler)
+            self._on_clock = None
 
     def _on_idle(self):
         self._idle = 0

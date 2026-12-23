@@ -6,22 +6,34 @@ It lies over the right side of the note, so that the text never moves for it.
 
 from gi.repository import Graphene, Gtk
 
+from lull.note_view import MARGIN
+from lull.zoom import Zoom
+
 WIDTH, SMALLEST_WIDTH = 300, 160
 EDGE = 8  # how close to the edge the mouse can drag it
 
 
 class Panel:
-    """A tab has a widget, the text view in it, that view's zoom, and like Vim: status,
-    typing, ready and handle_key. show() is for when it comes into sight, refresh() for
+    """A tab has a name, a widget, the text view in it, and like Vim: status, typing,
+    ready and handle_key. show() is for when it comes into sight, refresh() for
     when notes or files changed meanwhile."""
 
     def __init__(self):
         self.tab = None  # the one in sight
         self._width = WIDTH
         self._grabbed_at = 0  # how far from the edge the mouse holds it
-        self._stack = Gtk.Stack()
+        self.zoom = Zoom("explorer", 1)
+        self._tabs = []
+        self._labels = []  # the names of the tabs, in a row at the top
+        self._stack = Gtk.Stack(vexpand=True)
+        self._names = Gtk.Box(spacing=18, margin_start=MARGIN, margin_end=MARGIN)
+        self.zoom.add(self._names)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self._names)
+        content.append(self._stack)
+        content.add_css_class("view")
         self.widget = Gtk.Overlay(
-            child=self._stack,
+            child=content,
             width_request=WIDTH,
             halign=Gtk.Align.END,
             visible=False,
@@ -38,9 +50,28 @@ class Panel:
 
     def add(self, tab):
         """The first one is in sight until show() gets another."""
+        self._tabs.append(tab)
         self._stack.add_child(tab.widget)
-        if self.tab is None:
-            self.tab = tab
+        self.zoom.add(tab.view)
+        label = Gtk.Label(label=tab.name)
+        label.set_cursor_from_name("pointer")
+        click = Gtk.GestureClick()
+        click.connect("pressed", lambda *_: self.show(tab))
+        label.add_controller(click)
+        self._labels.append(label)
+        self._names.append(label)
+        self._bring_up(self.tab or tab)
+
+    def _bring_up(self, tab):
+        self.tab = tab
+        self._stack.set_visible_child(tab.widget)
+        for label, one in zip(self._labels, self._tabs, strict=True):
+            label.set_css_classes(["accent"] if one is tab else ["dim-label"])
+
+    def step(self, by):
+        """Go to the next tab, or with -1 to the one before."""
+        place = self._tabs.index(self.tab) + by
+        self.show(self._tabs[place % len(self._tabs)])
 
     @property
     def visible(self):
@@ -50,8 +81,7 @@ class Panel:
         """Open it, or only go there if it is open already. Without a tab, it is the
         last one again."""
         if tab:
-            self.tab = tab
-            self._stack.set_visible_child(tab.widget)
+            self._bring_up(tab)
         self.fit()
         self.widget.set_visible(True)
         self.tab.view.grab_focus()

@@ -18,7 +18,7 @@ class Search:
     before_search is told what will be searched for, so it can add text that was left
     out: begin(), type(pattern), cancel(), and repeat(pattern) for a finished search."""
 
-    def __init__(self, view, colors, go_to, on_change, before_search=None):
+    def __init__(self, view, colors, go_to, on_change, memory, before_search=None):
         self._view = view
         self._buffer = buffer = view.get_buffer()
         self._go_to = go_to
@@ -28,8 +28,8 @@ class Search:
         self._match = buffer.create_tag(None, **colors["match"])
         self._current = buffer.create_tag(None, **colors["current"])
 
-        self._pattern = None  # the last search, for n and N
-        self._backward = False
+        self._memory = memory
+        self._pattern = None  # the one that is highlighted here
         self._shown = False  # are matches highlighted?
         self._idle = 0
 
@@ -38,7 +38,7 @@ class Search:
         self._typed = ""
         self._typed_backward = False
         self._found = True
-        self._history = []
+        self._history = memory.searches
         self._history_place = 0
         # Where the cursor and the other end of the selection were, and the scroll
         # position. Marks, because before_search can move the text.
@@ -138,9 +138,9 @@ class Search:
             if typed in self._history:
                 self._history.remove(typed)
             self._history.append(typed)
-            self._pattern = _compile(typed)
+            self._memory.pattern = _compile(typed)
         # Like vim, an empty search repeats the last one.
-        self._backward = self._typed_backward
+        self._memory.backward = self._typed_backward
         self.repeat()
         self._on_change()
 
@@ -148,16 +148,16 @@ class Search:
 
     def repeat(self, reverse=False, count=1):
         """n and N. Shows the matches again if Escape hid them."""
-        if self._pattern is None:
+        if self._memory.pattern is None:
             return
         if self._before:
-            self._before.repeat(self._pattern)
-        matches = self._highlight(self._pattern)
+            self._before.repeat(self._memory.pattern)
+        matches = self._highlight(self._memory.pattern)
         if not matches:
             return
         offset = self._offset(self._buffer.get_insert())
         for _ in range(min(count, len(matches))):
-            offset = _next(matches, offset, self._backward != reverse)[0]
+            offset = _next(matches, offset, self._memory.backward != reverse)[0]
         self._go_to(offset)
         self._scroll()
 
@@ -169,8 +169,8 @@ class Search:
         line = self._text()[line_start:].partition("\n")[0]
         for word in re.finditer(r"\w+", line):
             if word.end() > column:
-                self._pattern = re.compile(rf"\b{re.escape(word[0])}\b")
-                self._backward = backward
+                self._memory.pattern = re.compile(rf"\b{re.escape(word[0])}\b")
+                self._memory.backward = backward
                 if backward and word.start() < column:
                     count += 1  # the first match back is this very word
                 self.repeat(count=count)
@@ -190,6 +190,7 @@ class Search:
         matches = [m.span() for m in pattern.finditer(self._text()) if m[0]]
         for start, end in matches:
             self._buffer.apply_tag(self._match, self._iter(start), self._iter(end))
+        self._pattern = pattern
         self._shown = bool(matches)
         return matches
 

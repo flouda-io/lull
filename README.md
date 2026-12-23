@@ -6,7 +6,8 @@ The name is the test: if something doesn't belong in an app called Lull, it
 doesn't go in.
 
 > [!NOTE]
-> Lull is young. It shows one note per window, and has no way to search a folder yet.
+> Lull is young. It has no way to search a folder yet, and forgets which notes
+> were open when you close it.
 
 ## What works
 
@@ -57,19 +58,25 @@ The usual vim keys work. These are worth knowing:
 | `y` | copy, to the system clipboard too |
 | `p` | paste what was copied or deleted last |
 | `Ctrl+Shift+C` | copy the selection in any mode |
-| `\` | open the explorer, or go to it. In the explorer: close it |
-| `Ctrl+H` `Ctrl+L` | go to the note, or to the open explorer |
-| `Ctrl+=` `Ctrl+-` `Ctrl+0` | bigger, smaller or normal text, in the note or the explorer |
+| `Ctrl+^` or `Ctrl+6` | go to the note you were in before, and back |
+| `\` | open the panel, or go to it. In the panel: close it |
+| `Ctrl+\` | open the panel with the open notes |
+| `Ctrl+H` `Ctrl+L` | go to the note, or to the open panel |
+| `Ctrl+=` `Ctrl+-` `Ctrl+0` | bigger, smaller or normal text, in the note or the panel |
 
 | Command | What it does |
 | --- | --- |
-| `:w` `:q` `:wq` | save, quit, or both |
+| `:w` `:q` `:wq` | save this note, quit Lull, or both |
+| `:wa` `:wqa` | the same for all open notes |
+| `:bd` `:bd!` | close this note, or close it and drop its unsaved changes |
 | `:w name` | name a new note, or save a copy of this one |
 | `:w!` | save even if the file changed on disk or already exists |
+| `:new` | start an empty note. `:w name` names it |
 | `:e name` | open a note, or start a new one, in the folder Lull was opened in |
 | `:e` | read this note from disk again |
 | `:e!` | the same, and drop unsaved changes |
-| `:q!` | quit and drop unsaved changes |
+| `:q!` | quit and drop the unsaved changes in this note |
+| `:qa!` | quit and drop all unsaved changes |
 | `:read-only` | never show the source, and refuse edits |
 | `:source` | show nothing but the plain markdown text |
 | `:live` | how a note starts: source on the cursor's line only |
@@ -93,16 +100,27 @@ no list open, `↑` and `↓` bring back earlier commands.
 Search patterns are Python regular expressions, and case-sensitive. Start one with
 `(?i)` to ignore case.
 
-## The explorer
+## Open notes
 
-`\` opens the files of the folder, over the right side of the note. The list is text:
+Every note you open stays open, with its own undo history, cursor and viewing mode, and
+with its unsaved changes. A note without a name stays too, as soon as there is text in
+it. Lull does not close while a note has unsaved changes.
+
+`Ctrl+\` lists the open notes in the panel, the one used last on top. `Enter` goes to one
+and leaves you in the panel, and `dd` closes it. To close several, select them with `V`
+and press `d`. A note without a name is listed by its first line.
+
+The panel shows its tabs at the top. `Tab` and `Shift+Tab` go through them.
+
+## The files
+
+The Files tab lists the folder, over the right side of the note. The list is text:
 edit it with the usual vim keys, then `:w` makes the folder look like it. Lull shows
 what will change and asks first, unless you only add new files.
 
-`Enter` on a note opens it and leaves you in the explorer. If the note that is open has
-unsaved changes, Lull asks whether to save or drop them. `Ctrl+H` goes to the note, and
-the explorer stays open until you close it with `\`. Drag its left edge
-to resize it, up to half of the window.
+`Enter` on a note opens it and leaves you in the panel. `Ctrl+H` goes to the note, and
+the panel stays open until you close it with `\`. Drag its left edge to resize it, up to
+half of the window.
 
 | To | Do this |
 | --- | --- |
@@ -117,8 +135,8 @@ to resize it, up to half of the window.
 `/` also finds what is in closed folders, and opens those from the second letter on.
 `Esc` while typing closes them again.
 
-The current note has its own color, and closed ones are dimmed. A dot means unsaved
-changes.
+The current note has its own color, other open ones are normal text, and closed ones are
+dimmed. A dot means unsaved changes.
 
 The end of a long name scrolls into sight when the cursor gets there.
 
@@ -149,7 +167,9 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 
 | File | Job |
 | --- | --- |
-| `main.py` | the command line, the window, the open note and its links |
+| `main.py` | the command line, the window, which notes are open, and links |
+| `note.py` | an open note: its text, view and vim |
+| `history.py` | the places `Ctrl+O` goes back to |
 | `commands.py` | what the `:` commands do |
 | `bottom_line.py` | mode, path and viewing mode below the note |
 | `preview.py` | styles the text and hides syntax |
@@ -164,6 +184,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `vim.py` | the only way into vim |
 | `key_sequence.py` | knows when a vim command is half typed |
 | `text_objects.py` | finds what `iw`, `i"` or `%` mean |
+| `vim_memory.py` | what vim remembers for all notes |
 | `vim_block.py` | visual block mode |
 | `yank_flash.py` | lights up yanked text for a moment |
 | `command_line.py` | the `:` line |
@@ -172,8 +193,10 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `typed_line.py` | the editing keys those two lines share |
 | `suggestions.py` | the list of suggestions, and when links get one |
 | `files.py` | names, reading and writing of notes |
-| `panel.py` | the side panel: width, edge, showing and hiding |
-| `explorer.py` | the list of files |
+| `panel.py` | the side panel: width, edge and tabs |
+| `list_tab.py` | what the tabs share |
+| `explorer.py` | the Files tab |
+| `open_notes.py` | the Open tab |
 | `line_origins.py` | remembers which file each of its lines stands for |
 | `file_changes.py` | turns the edited list into changes on disk |
 

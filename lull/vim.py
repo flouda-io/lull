@@ -10,6 +10,7 @@ from lull.command_line import CommandLine
 from lull.key_sequence import KeySequence
 from lull.search import Search
 from lull.vim_block import VisualBlock
+from lull.vim_memory import VimMemory
 from lull.yank_flash import YankFlash
 
 # Keys that fill vim's own register, so p stops pasting the last block.
@@ -46,6 +47,7 @@ class Vim:
     suggestion_list shows what complete(typed) returns for a ":" line.
     mappings are more keys for normal mode: a character to a function.
     before_search can add text before it is searched, see Search.
+    memory is what several of these share, so that text cut in one pastes in another.
     reveal(True) must show all hidden text until reveal(False).
     refuse is called for keys that would edit a view that is not editable.
     """
@@ -66,6 +68,7 @@ class Vim:
         complete,
         mappings,
         before_search=None,
+        memory=None,
     ):
         self._view = view
         self._commands = commands
@@ -77,17 +80,19 @@ class Vim:
         self._reveal = reveal
         self._refuse = refuse
         # Yanks go to the clipboard, deleted text stays here. p pastes the newest.
-        self._paste_clipboard = True
+        self._memory = memory = memory or VimMemory()
         self._repeat_pastes = False  # would . paste the clipboard?
         self._keys = KeySequence()
         self._register = ""  # a register typed before the current command
         self._held = ""  # an operator the built-in vim has not seen yet
         self._context = GtkSource.VimIMContext.new()
-        self._search = Search(view, colors, self._go_to, on_status, before_search)
-        self._block = VisualBlock(view, self._send_key, set_raw_anchor)
+        self._search = Search(
+            view, colors, self._go_to, on_status, memory, before_search
+        )
+        self._block = VisualBlock(view, self._send_key, set_raw_anchor, memory)
         self._flash = YankFlash(view)
         self._command_line = CommandLine(
-            view, suggestion_list, complete, self._run_command, on_status
+            view, suggestion_list, complete, self._run_command, on_status, memory
         )
 
         keys = Gtk.EventControllerKey.new()
@@ -184,7 +189,7 @@ class Vim:
             ranges = self._block.ranges()
             used = self._block.handle(keyval, char, ctrl)
             if yanks:
-                self._copy("\n".join(self._block.register))
+                self._copy("\n".join(self._memory.block))
                 self._flash.show(ranges)
             self._on_status()
             return used
@@ -210,7 +215,7 @@ class Vim:
             return True
         if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             return self._follow()
-        if char in ("p", "P") and self._block.register:
+        if char in ("p", "P") and self._memory.block:
             self._block.paste(after=char == "p")
             return True
         return False
@@ -226,6 +231,13 @@ class Vim:
         self._keys.reset()
         self._held = ""
         self._send_key(Gdk.KEY_Escape)
+
+    def leave(self):
+        """Back to normal mode, before another note comes into sight."""
+        if self.ready and not (self._bar or self._block.active):
+            return
+        if not self.handle_key(Gdk.KEY_Escape, Gdk.ModifierType(0)):
+            self._send_key(Gdk.KEY_Escape)
 
     def _would_edit(self, keyval, char, ctrl):
         """For read-only mode. GTK refuses to edit too, but without saying why."""
@@ -479,12 +491,12 @@ class Vim:
         if pending and not pending.isdigit():
             return  # the second key of something like dy, or after "a
         if char in YANKING:
-            self._block.register = []
-            self._paste_clipboard = char in "yY"
+            self._memory.block = []
+            self._memory.paste_clipboard = char in "yY"
 
         yanks = char == "y" or (char == "Y" and not visual)
         pastes = char == "p" or (char == "P" and not visual)
-        pastes = pastes and self._paste_clipboard and not self._block.register
+        pastes = pastes and self._memory.paste_clipboard and not self._memory.block
         if char in CHANGING or pastes:
             self._repeat_pastes = pastes
         if yanks or pastes or (char == "." and self._repeat_pastes and not visual):
@@ -520,7 +532,7 @@ class Vim:
         value = GObject.Value(str, text)
         content = Gdk.ContentProvider.new_for_value(value)
         self._view.get_clipboard().set_content(content)
-        self._paste_clipboard = True
+        self._memory.paste_clipboard = True
 
     @property
     def _in_visual(self):

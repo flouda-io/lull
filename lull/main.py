@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The window, with the open note, its file and its links. bin/lull starts it."""
+"""The window: which notes are open, their files and links. bin/lull starts it."""
 
 import argparse
 import re
@@ -13,24 +13,21 @@ gi.require_version("Gsk", "4.0")
 gi.require_version("Graphene", "1.0")
 gi.require_version("Adw", "1")
 gi.require_version("GtkSource", "5")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk, GtkSource, Pango
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from lull.bottom_line import BottomLine
-from lull.colors import (
-    CodeHighlighter,
-    faded,
-    source_scheme,
-    theme_colors,
-)
+from lull.colors import read_looks
 from lull.commands import note_commands
 from lull.completions import complete
 from lull.explorer import Explorer
 from lull.files import note_path, read, write
-from lull.note_view import MARGIN, NoteView
+from lull.history import History, Place
+from lull.note import Note
+from lull.note_view import MARGIN
+from lull.open_notes import OpenNotes
 from lull.panel import Panel
-from lull.preview import LivePreview
-from lull.suggestions import Source, Suggestion, SuggestionList, Suggestions
-from lull.vim import Vim
+from lull.suggestions import SuggestionList
+from lull.vim_memory import VimMemory
 from lull.zoom import KEYS as ZOOM_KEYS
 from lull.zoom import Zoom
 
@@ -57,12 +54,9 @@ label.suggestions { padding: 8px 12px; }
 TEXT_SIZE = 1.15  # compared to the desktop's normal text
 LINE_LENGTH = 120  # in characters, roughly, since letters differ in width
 LETTER_WIDTH = 7.9  # the average in pixels, at the normal text size
-TAB_WIDTH = 4  # in spaces, which is also what the Tab key types
 VIEWING_MODES = ("live", "read-only", "source")
-
-# A link to a heading that is being typed: [text](#head
-HEADING_LINK = re.compile(r"\]\(#(?P<typed>[^()]+)$")
-REST_OF_LINK = re.compile(r"[^()\s]*\)")
+# With Ctrl, back to the previous note. ^ can be a dead key, and is on the 6 for many.
+PREVIOUS_NOTE = (Gdk.KEY_asciicircum, Gdk.KEY_dead_circumflex, Gdk.KEY_6)
 
 
 class Window(Adw.ApplicationWindow):
@@ -70,43 +64,18 @@ class Window(Adw.ApplicationWindow):
         """path can be a note that does not exist yet, or None for a nameless one."""
         super().__init__(application=app)
         self.set_default_size(900, 900)
-        self._folder = folder  # where names typed after :e and :w start
-        self._path = None
-        self._on_disk = None  # the file as we last read or wrote it
+        self.folder = folder  # where names typed after :e and :w start
+        self.note = None  # the one in sight
+        self.open_notes = []  # the one used last comes first
+        self._history = History()
         self._message = ""
-        self._panel = Panel()
-        # Where followed links came from, and where Ctrl+O came from: (path, offset).
-        self._history = []
-        self._undone = []
-
-        self._buffer = GtkSource.Buffer()
-        self._buffer.set_highlight_syntax(False)
-        self._buffer.set_highlight_matching_brackets(False)
-        self._view = view = NoteView(buffer=self._buffer)
-        view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-        # All the spacing goes above lines. Any gap below a line with hidden text can
-        # crash GTK when drawing or clicking there (GTK issue 8346, still in 4.24.2).
-        view.set_pixels_above_lines(6)
-        view.set_pixels_below_lines(0)
-        view.set_pixels_inside_wrap(4)
-        view.set_left_margin(MARGIN)
-        view.set_right_margin(MARGIN)
-        view.set_tab_width(TAB_WIDTH)
-        view.set_indent_width(TAB_WIDTH)
-        view.set_insert_spaces_instead_of_tabs(True)
-
-        self._column = Adw.ClampScrollable(child=view)
-        self._zoom = Zoom(view, "note", TEXT_SIZE)
+        self._leaving = False  # is it decided that the window closes?
         self.line_length = LINE_LENGTH
-        self._set_column_width()
-
-        scroller = Gtk.ScrolledWindow(child=self._column)
-        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.add_css_class("view")
+        self._hide_marks = True
+        self._zoom = Zoom("note", TEXT_SIZE)
 
         self._bottom_line = BottomLine(on_mode_click=self._next_mode)
-        self._buffer.connect("modified-changed", self._on_modified)
-
+        self._stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         # As much room above the note as the bottom line takes below it. An empty line
         # with the same looks also follows the font.
@@ -114,157 +83,147 @@ class Window(Adw.ApplicationWindow):
         above.add_css_class("status")
         box.append(above)
         # The panel has its own overlay, below the one for suggestions.
-        note_area = Gtk.Overlay(child=scroller)
-        overlay = Gtk.Overlay(child=note_area, vexpand=True)
-        box.append(overlay)
+        note_area = Gtk.Overlay(child=self._stack)
+        self._overlay = Gtk.Overlay(child=note_area, vexpand=True)
+        box.append(self._overlay)
         box.append(self._bottom_line.widget)
         self.set_content(box)
 
-        colors = theme_colors(view)
-        scheme = source_scheme(colors)
-        self._buffer.set_style_scheme(scheme)
-
-        self._show_note(None, "", None)
-        if path:
-            self._open(path)
-        font = Adw.StyleManager.get_default().get_monospace_font_name()
-        monospace = _font_family(font)
-        highlighter = CodeHighlighter(scheme)
-        self._preview = LivePreview(view, colors, monospace, highlighter.highlight)
-        view.set_colors(colors)
-        self._bottom_line.set_caret_color(colors["accent"])
-        view.preview = self._preview
-        match_colors = {
-            "match": {"background_rgba": faded(colors["accent"], 0.25)},
-            "current": {
-                "foreground_rgba": colors["background"],
-                "background_rgba": colors["accent"],
-            },
-        }
-        suggestion_list = SuggestionList(overlay, at_bottom=True)
-        self._vim = Vim(
-            view,
-            note_commands(self),
-            self.show_status,
-            self._preview.set_raw_anchor,
-            match_colors,
-            self._follow_link,
-            self._go_back,
-            self._preview.reveal,
-            self.refuse_edit,
-            self._go_forward,
-            suggestion_list,
-            lambda typed: complete(typed, self._folder),
-            {"\\": self._panel.show},
-        )
-        self._files = Explorer(
-            self, folder, colors, scheme, match_colors, suggestion_list
-        )
+        self._looks = looks = read_looks(self)
+        self._bottom_line.set_caret_color(looks.colors["accent"])
+        self._heading_list = SuggestionList(self._overlay)
+        command_list = SuggestionList(self._overlay, at_bottom=True)
+        self._panel = Panel()
+        self._files = Explorer(self, folder, looks, command_list)
+        self._open_tab = OpenNotes(self, looks, command_list)
         self._panel.add(self._files)
+        self._panel.add(self._open_tab)
         note_area.add_overlay(self._panel.widget)
+        self._vim_options = {
+            "commands": note_commands(self),
+            "on_status": self.show_status,
+            "follow": self._follow_link,
+            "back": self._go_back,
+            "forward": self._go_forward,
+            "refuse": self.refuse_edit,
+            "suggestion_list": command_list,
+            "complete": lambda typed: complete(typed, self.folder),
+            "mappings": {"\\": self._panel.show},
+            "memory": VimMemory(),
+        }
+
+        self._show(self._new_note())
+        if path:
+            self.open_note(path, start=True)
         self.connect("notify::focus-widget", self._on_focus)
         self.connect("realize", self._on_realize)
-
-        self._suggestions = Suggestions(
-            view,
-            overlay,
-            lambda: self._vim.inserting,
-            [Source(HEADING_LINK, REST_OF_LINK, ")", self._suggest_headings)],
-        )
 
         # On the window, so it runs before the key reaches vim in the text.
         keys = Gtk.EventControllerKey.new()
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self._before_key)
         self.add_controller(keys)
-
         self.connect("close-request", self._on_close)
-        self.show_status()
-        view.grab_focus()
 
-    # --- status line
+    # --- keys
 
     def _before_key(self, _controller, keyval, _keycode, state):
-        self._preview.flush()
+        self.note.preview.flush()
         if self._message:
             self.say("")
-        if state & Gdk.ModifierType.CONTROL_MASK and keyval in ZOOM_KEYS:
-            self._change_zoom(ZOOM_KEYS[keyval])
-            return True
-        if state & Gdk.ModifierType.CONTROL_MASK and self._change_side(keyval):
+        if state & Gdk.ModifierType.CONTROL_MASK and self._window_key(keyval):
             return True
         if self._in_panel:
-            return self._panel.tab.handle_key(keyval, state)
-        if self._suggestions.handle_key(keyval, state):
+            tab = self._panel.tab
+            back = keyval == Gdk.KEY_ISO_Left_Tab
+            if (back or keyval == Gdk.KEY_Tab) and tab.ready:
+                shift = state & Gdk.ModifierType.SHIFT_MASK
+                self._panel.step(-1 if back or shift else 1)
+                return True
+            return tab.handle_key(keyval, state)
+        if self.note.suggestions.handle_key(keyval, state):
             return True
-        return self._vim.handle_key(keyval, state)
+        return self.note.vim.handle_key(keyval, state)
 
-    # --- zoom
+    def _window_key(self, keyval):
+        """The keys with Ctrl that work in the note and in the panel. Most of them only
+        while vim has no other use for them."""
+        if keyval in ZOOM_KEYS:
+            self._change_zoom(ZOOM_KEYS[keyval])
+            return True
+        if not self._active.ready:
+            return False
+        if keyval == Gdk.KEY_h:
+            self.note.view.grab_focus()
+        elif keyval == Gdk.KEY_l:
+            if self._panel.visible:
+                self._panel.show()
+        elif keyval == Gdk.KEY_backslash:
+            self._panel.show(self._open_tab)
+        elif keyval in PREVIOUS_NOTE:
+            self._go_to_previous()
+        else:
+            return False
+        return True
+
+    # --- sizes
 
     def _change_zoom(self, step):
-        zoom = self._panel.tab.zoom if self._in_panel else self._zoom
+        zoom = self._panel.zoom if self._in_panel else self._zoom
         zoom.change(step)
-        self._set_column_width()
+        self._set_widths()
         self.say(f"text size {round(zoom.factor * 100)}%")
-
-    def _set_column_width(self):
-        # The column grows with the text, so lines keep about the same words.
-        letters = self.line_length * LETTER_WIDTH * self._zoom.factor
-        width = round(letters) + 2 * MARGIN
-        self._column.set_maximum_size(width)
-        # Otherwise it already gets narrower before the window is too small for it.
-        self._column.set_tightening_threshold(width)
 
     def set_line_length(self, letters):
         self.line_length = letters
-        self._set_column_width()
+        self._set_widths()
 
-    # --- messages
+    def _set_widths(self):
+        # The column grows with the text, so lines keep about the same words.
+        letters = self.line_length * LETTER_WIDTH * self._zoom.factor
+        for note in self.open_notes:
+            note.set_width(round(letters) + 2 * MARGIN)
+
+    # --- the bottom line
 
     def say(self, message):
         self._message = message
         self.show_status()
 
     def show_status(self):
+        if not self.note:
+            return  # the window is still being built
         if self._message:
             text, remark, typing = self._message, "", False
         else:
-            active = self._panel.tab if self._in_panel else self._vim
-            (text, remark), typing = active.status, active.typing
+            (text, remark), typing = self._active.status, self._active.typing
         self._bottom_line.show(text, remark, typing)
 
     def refuse_edit(self):
         self.say("read-only (:live to edit)")
 
     def _show_path(self):
-        path = self._path
+        path = self.note.path
         self.set_title(path.name if path else "new note")
-        if path and self._folder in path.parents:
-            path = path.relative_to(self._folder)
+        if path and self.folder in path.parents:
+            path = path.relative_to(self.folder)
         self._bottom_line.show_path(str(path or "new note"))
 
-    def _on_modified(self, buffer):
-        self._bottom_line.show_unsaved(buffer.get_modified())
-        if self._panel.tab:
-            self._panel.tab.view.queue_draw()  # it has dots too
+    def _on_modified(self, note):
+        if note is self.note:
+            self._bottom_line.show_unsaved(note.modified)
+        self._panel.tab.view.queue_draw()  # it has dots too
 
     # --- the panel
 
     @property
     def _in_panel(self):
-        tab = self._panel.tab
-        return tab is not None and self.get_focus() is tab.view
+        return self.get_focus() is self._panel.tab.view
 
-    def _change_side(self, keyval):
-        """Ctrl+H and Ctrl+L, while vim has no other use for them."""
-        active = self._panel.tab if self._in_panel else self._vim
-        if keyval not in (Gdk.KEY_h, Gdk.KEY_l) or not active.ready:
-            return False
-        if keyval == Gdk.KEY_h:
-            self._view.grab_focus()
-        elif self._panel.visible:
-            self._panel.show()
-        return True
+    @property
+    def _active(self):
+        """What the keyboard is in: a tab of the panel, or the note's vim."""
+        return self._panel.tab if self._in_panel else self.note.vim
 
     def _on_realize(self, _window):
         def on_width(*_):
@@ -273,93 +232,161 @@ class Window(Adw.ApplicationWindow):
         self.get_surface().connect("notify::width", on_width)
 
     def _on_focus(self, *_):
-        self._view.queue_draw()  # only the active side shows its current line
+        self.note.view.queue_draw()  # only the active side shows its current line
         self._panel.tab.view.queue_draw()
         self.show_status()
 
     def close_panel(self):
-        self._view.grab_focus()
+        self.note.view.grab_focus()
         self._panel.hide()
-
-    @property
-    def note_view(self):
-        return self._view
-
-    @property
-    def note_path(self):
-        return self._path
-
-    @property
-    def note_changed(self):
-        return self._buffer.get_modified()
-
-    def open_note(self, path, force=False):
-        """force drops unsaved changes, but only if the other note can be opened."""
-        came_from = (self._path, self._cursor_offset())
-        if not self._switch_to(path, force):
-            return False
-        if came_from[0] != path:
-            self._remember(came_from)
-        return True
 
     def files_moved(self, relocate):
         """Keep up with notes that got another name or place."""
-        for places in (self._history, self._undone):
-            places[:] = [(path and relocate(path), at) for path, at in places]
-        if self._path:
-            self._path = relocate(self._path)
-            self._show_path()
+        self._history.relocate(relocate)
+        for note in self.open_notes:
+            if note.path:
+                note.path = relocate(note.path)
+        self._show_path()
 
-    # --- the file
+    # --- the open notes
 
-    def _open(self, path):
-        """Show a note, or start it if it doesn't exist yet. Returns False, and
-        changes nothing, if that fails."""
-        try:
-            data = read(path)
-            text = data.decode() if data is not None else ""
-        except OSError as error:
-            self.say(f"can't open {path.name}: {error.strerror}")
-            return False
-        except UnicodeDecodeError:
-            self.say(f"can't open {path.name}: not a text file")
-            return False
-        self._show_note(path, text, data)
-        if data is None:
+    @property
+    def note_path(self):
+        return self.note.path
+
+    def _new_note(self):
+        options = self._vim_options
+        note = Note(
+            self._looks, self._on_modified, self._overlay, self._heading_list, options
+        )
+        self._zoom.add(note.view)
+        if not self._hide_marks:
+            note.preview.set_hide_marks(False)
+        self.open_notes.append(note)
+        self._stack.add_child(note.widget)
+        self._set_widths()
+        return note
+
+    def _find(self, path):
+        """The open note with this file, also if a link leads to it."""
+        real = path.resolve()
+        for note in self.open_notes:
+            if note.path and (note.path == path or note.path.resolve() == real):
+                return note
+        return None
+
+    def _show(self, note):
+        """Bring a note into sight. The keyboard stays in the panel if it is there."""
+        left, in_panel = self.note, self._in_panel
+        if note is left:
+            return
+        if left:
+            left.leave()
+        self.note = note
+        self.open_notes.remove(note)
+        self.open_notes.insert(0, note)
+        self._stack.set_visible_child(note.widget)
+        (self._panel.tab if in_panel else note).view.grab_focus()
+        if left and left.blank:
+            self._forget(left)  # nothing was written there
+        self._show_path()
+        self._bottom_line.show_unsaved(note.modified)
+        self._bottom_line.show_mode(note.preview.mode)
+        self._panel.refresh()
+        self.show_status()
+
+    def go_to_note(self, note):
+        """The same, and Ctrl+O comes back."""
+        if note is not self.note:
+            here = self._here()
+            self._show(note)
+            self._remember(here)
+
+    def _go_to_previous(self):
+        if len(self.open_notes) > 1:
+            self.go_to_note(self.open_notes[1])
+        else:
+            self.say("no other note is open")
+
+    def open_note(self, path, start=False):
+        """Go to a note, and open it if it isn't yet. start one that doesn't exist.
+        Returns False, and changes nothing, if that fails."""
+        note = self._find(path)
+        if not note:
+            if not start and not path.is_file():
+                broken = path.is_symlink()
+                why = "a link to a file that is not there" if broken else "no such note"
+                self.say(f"{why}: {path.name}")
+                return False
+            found = self._read(path)
+            if not found:
+                return False
+            note = self._new_note()
+            note.path = path
+            note.fill(*found)
+        self.go_to_note(note)
+        if note.on_disk is None and not note.modified:
             self.say(f"new note: {path.name}")
         return True
 
-    def _show_note(self, path, text, data):
-        # There is no way back to a note that never got a name.
-        for places in (self._history, self._undone):
-            places[:] = [place for place in places if place[0]]
-        self._path, self._on_disk = path, data
-        self._show_path()
-        self._buffer.begin_irreversible_action()
-        self._buffer.set_text(text)
-        self._buffer.end_irreversible_action()
-        self._buffer.set_modified(False)
-        self._buffer.place_cursor(self._buffer.get_start_iter())
-        self._panel.refresh()
+    def _read(self, path):
+        """Its text and exact content, or None if that fails."""
+        try:
+            data = read(path)
+            return (data.decode() if data is not None else ""), data
+        except OSError as error:
+            self.say(f"can't open {path.name}: {error.strerror}")
+        except UnicodeDecodeError:
+            self.say(f"can't open {path.name}: not a text file")
+        return None
+
+    def start_note(self, name=""):
+        """:new starts an empty note, which gets its name when it is saved. With a name
+        it is the same as :e."""
+        if name:
+            self.edit(name)
+        elif not self.note.blank:
+            self.go_to_note(self._new_note())
+        self.note.view.grab_focus()  # to write there, also when this is from the panel
 
     def edit(self, name="", force=False):
         """:e opens a note by name. Without one, it reads this note again."""
-        path = note_path(self._folder, name) if name else self._path
+        note = self.note
+        path = note_path(self.folder, name) if name else note.path
         if path is None:
             self.say("open what? :e name")
-            return
-        if self._buffer.get_modified() and not force:
+        elif self._find(path) is not note:
+            self.open_note(path, start=True)
+        elif note.modified and not force:
             self.say("unsaved changes: :w first, or :e! to drop them")
+        else:
+            found = self._read(note.path)
+            if found:
+                note.fill(*found)
+
+    def close_note(self, note=None, force=False):
+        """:bd. The one used before it comes into sight."""
+        note = note or self.note
+        if note.modified and not force:
+            self.say("unsaved changes: :w first, or :bd! to drop them")
             return
-        came_from = (self._path, self._cursor_offset())
-        if self._open(path) and came_from[0] != path:
-            self._remember(came_from)
+        if note is self.note:
+            others = [one for one in self.open_notes if one is not note]
+            self.go_to_note(others[0] if others else self._new_note())
+        if note in self.open_notes:
+            self._forget(note)
+        self._panel.refresh()
+
+    def _forget(self, note):
+        self.open_notes.remove(note)
+        self._stack.remove(note.widget)
+        self._history.forget(note)
 
     # --- links
 
     def _follow_link(self):
         """Returns False if there is no link here, so the key keeps its meaning."""
-        link = self._preview.link_at_cursor()
+        link = self.note.preview.link_at_cursor()
         if link is None:
             return False
         target = link.target
@@ -371,142 +398,173 @@ class Window(Adw.ApplicationWindow):
             return True
 
         name, _, anchor = target.partition("#")
-        path = self._path
+        came_from, here = self.note, self._here()
         if name:
-            path = note_path(path.parent if path else self._folder, unquote(name))
-        came_from = (self._path, self._cursor_offset())
-        if not self._switch_to(path):
-            return True
-        self._remember(came_from)
+            path = self.note.path
+            path = note_path(path.parent if path else self.folder, unquote(name))
+            if not self.open_note(path):
+                return True
+        if self.note is came_from:
+            self._remember(here)
         if anchor:
             # In another note, no heading comes before the link.
-            after = came_from[1] if path == came_from[0] else 0
-            offset = self._preview.find_heading(unquote(anchor), link.text, after)
+            after = here.offset if self.note is came_from else 0
+            anchor = unquote(anchor)
+            offset = self.note.preview.find_heading(anchor, link.text, after)
             if offset is None:
                 self.say(f"no heading for {link.text or anchor}")
             else:
-                self._show_offset(offset)
+                self.note.show_offset(offset)
         return True
 
+    def _here(self):
+        return Place(self.note.id, self.note.path, self.note.cursor_offset)
+
     def _remember(self, place):
-        """For Ctrl+O. There is no way back to a nameless note from another one."""
-        if place[0] or self._path is None:
-            self._history.append(place)
-        self._undone.clear()
+        """For Ctrl+O. A blank note is gone once another one is in sight."""
+        if place.path or any(note.id == place.note for note in self.open_notes):
+            self._history.remember(place)
 
     def _go_back(self):
-        return self._travel(self._history, self._undone)
+        return self._travel(self._history.back, self._history.forward)
 
     def _go_forward(self):
-        return self._travel(self._undone, self._history)
+        return self._travel(self._history.forward, self._history.back)
 
     def _travel(self, places, way_back):
         if not places:
             return False
-        here = (self._path, self._cursor_offset())
-        path, offset = places[-1]
-        if self._switch_to(path):
-            places.pop()
-            if here[0] or path is None:
-                way_back.append(here)
-            self._show_offset(offset)
+        place, here = places.pop(), self._here()
+        open_ones = [note for note in self.open_notes if note.id == place.note]
+        note = open_ones[0] if open_ones else self._find(place.path)
+        if not note:
+            if not place.path.is_file():
+                self.say(f"no such note: {place.path.name}")
+                return True
+            found = self._read(place.path)
+            if not found:
+                return True
+            note = self._new_note()
+            note.path = place.path
+            note.fill(*found)
+        way_back.append(here)
+        self._show(note)
+        note.show_offset(place.offset)
         return True
 
-    def _switch_to(self, path, force=False):
-        if path == self._path:
-            return True
-        if not path.is_file():
-            broken = path.is_symlink()
-            why = "a link to a file that is not there" if broken else "no such note"
-            self.say(f"{why}: {path.name}")
-            return False
-        if self._buffer.get_modified() and not force:
-            self.say("unsaved changes: :w first, or :e! to drop them")
-            return False
-        return self._open(path)
+    # --- how the note looks
 
-    def _suggest_headings(self):
-        return [Suggestion(*anchor) for anchor in self._preview.anchors()]
-
-    def _cursor_offset(self):
-        insert = self._buffer.get_insert()
-        return self._buffer.get_iter_at_mark(insert).get_offset()
-
-    def _show_offset(self, offset):
-        self._buffer.place_cursor(self._buffer.get_iter_at_offset(offset))
-        self._view.scroll_to_mark(self._buffer.get_insert(), 0, True, 0, 0.2)
+    @property
+    def note_view(self):
+        return self.note.view
 
     def set_mode(self, mode):
-        self._view.set_editable(mode != "read-only")
-        self._preview.set_mode(mode)
+        self.note.view.set_editable(mode != "read-only")
+        self.note.preview.set_mode(mode)
         self._bottom_line.show_mode(mode)
 
     def set_hide_marks(self, hide):
-        self._preview.set_hide_marks(hide)
+        self._hide_marks = hide
+        for note in self.open_notes:
+            note.preview.set_hide_marks(hide)
 
     def _next_mode(self):
         """A click on the viewing mode. The keyboard stays where it is."""
-        if self._vim.inserting:
-            self._vim.cancel()  # there may be nothing to insert into any more
-        place = VIEWING_MODES.index(self._preview.mode) + 1
+        if self.note.vim.inserting:
+            self.note.vim.cancel()  # there may be nothing to insert into any more
+        place = VIEWING_MODES.index(self.note.preview.mode) + 1
         self.set_mode(VIEWING_MODES[place % len(VIEWING_MODES)])
 
     # --- saving and closing
 
-    def save_note(self, name="", force=False):
+    def save_note(self, name="", force=False, note=None):
         """:w, or :w name. That names a new note, or saves a copy of another one."""
-        path = note_path(self._folder, name) if name else self._path
+        note = note or self.note
+        path = note_path(self.folder, name) if name else note.path
         if path is None:
             self.say("this note has no name yet: :w name")
             return False
-        known = self._on_disk if path == self._path else None
+        same = self._find(path)
+        if same is note:
+            path = note.path
+        elif same:
+            self.say(f"not saved: {path.name} is open too")
+            return False
+        known = note.on_disk if path == note.path else None
         try:
             there = read(path)
             if not force and there is not None and there != known:
                 why = "already exists" if known is None else "changed on disk"
                 self.say(f"not saved: {path.name} {why} (:w! overwrites it)")
                 return False
-            start, end = self._buffer.get_bounds()
-            # True: include hidden characters. Leaving them out would lose text.
-            data = self._buffer.get_text(start, end, True).encode()
+            data = note.text.encode()
             write(path, data)
         except OSError as error:
             self.say(f"not saved: {error.strerror}")
             return False
-        if self._path not in (None, path):
+        if note.path not in (None, path):
             self._panel.refresh()
             self.say(f"copy saved: {path.name}")
             return True
-        if self._path is None:
-            for places in (self._history, self._undone):
-                places[:] = [(place[0] or path, place[1]) for place in places]
-        self._path, self._on_disk = path, data
+        named = note.path is None
+        note.path, note.on_disk = path, data
+        if named:
+            self._history.rename(note)
+        note.buffer.set_modified(False)
         self._show_path()
-        self._buffer.set_modified(False)
         self._panel.refresh()
         self.say(f"saved: {path.name}" if name else "saved")
         return True
 
-    def quit(self, force=False):
-        if force:
-            self._files.drop_changes()
-            self._buffer.set_modified(False)
+    def save_all(self):
+        """:wa. Stops at a note that can't be saved, and shows it."""
+        unsaved = [note for note in self.open_notes if note.modified]
+        for note in unsaved:
+            if not self.save_note(note=note):
+                why = self._message
+                self.go_to_note(note)
+                self.say(why)
+                return False
+        self.say(f"saved: {len(unsaved)} notes" if len(unsaved) != 1 else "saved")
+        return True
+
+    def quit(self, drop_this=False):
+        """:q, or :q! to drop the changes in this note. Other notes keep theirs."""
+        dropped = [self.note] if drop_this else []
+        if not self._has_unsaved(dropped):
+            self._leave()
+
+    def quit_anyway(self):
+        """:qa! drops all changes."""
+        self._leave()
+
+    def _leave(self):
+        self._leaving = True
         # Later, because vim is still busy running this command.
         GLib.idle_add(self.close)
 
     def _on_close(self, _window):
-        if self._buffer.get_modified():
-            self.say("unsaved changes: :w to save, :q! to drop them")
+        return not self._leaving and self._has_unsaved()
+
+    def _has_unsaved(self, dropped=()):
+        """If there are changes that would get lost, show them and say so."""
+        notes = [n for n in self.open_notes if n.modified and n not in dropped]
+        if notes:
+            if self.note not in notes:
+                self.go_to_note(notes[0])
+            self.note.view.grab_focus()
+            save = ":w to save" if self.note.path else ":w name to save"
+            if len(notes) > 1:
+                count = f"{len(notes)} notes have unsaved changes"
+                self.say(f"{count}: :wa to save them, :qa! to drop them")
+            else:
+                self.say(f"unsaved changes: {save}, :q! to drop them")
             return True
         if self._files.has_changes:
             self._panel.show(self._files)
             self.say("unsaved changes here: :w to apply them, :qa! to drop them")
             return True
         return False
-
-
-def _font_family(font_name):
-    return Pango.FontDescription.from_string(font_name).get_family() or "Monospace"
 
 
 def main():

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The text size of one text view, given by its CSS class."""
+"""The text size of all views with the same CSS class."""
 
 from gi.repository import Gdk, Gtk
 
@@ -17,17 +17,21 @@ SMALLEST, BIGGEST = -4, 15
 
 
 class Zoom:
-    def __init__(self, view, css_class, size):
+    def __init__(self, css_class, size):
         """size is the normal one, compared to the desktop's normal text."""
         self._css_class = css_class
         self._size = size
         self._steps = 0
         self._css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(
-            view.get_display(), self._css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            Gdk.Display.get_default(),
+            self._css,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
         )
-        view.add_css_class(css_class)
         self._apply()
+
+    def add(self, widget):
+        widget.add_css_class(self._css_class)
 
     @property
     def factor(self):

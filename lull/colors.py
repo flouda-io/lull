@@ -7,10 +7,12 @@ Without them, Lull picks from the colors every libadwaita theme has.
 """
 
 import tempfile
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
-from gi.repository import GtkSource
+from gi.repository import Adw, GtkSource, Pango
 
 # Our name: the names to try after lull_<our name>.
 FALLBACKS = {
@@ -75,6 +77,30 @@ LANGUAGE_NAMES = {
     "c++": "cpp",
     "rs": "rust",
 }
+
+
+class Looks(NamedTuple):
+    colors: dict
+    scheme: GtkSource.StyleScheme  # the same colors, for a GtkSource.Buffer
+    matches: dict  # what a search match looks like, and the current one
+    monospace: str
+    highlight: Callable  # colors code, see CodeHighlighter
+
+
+def read_looks(widget):
+    """Everything that all notes and lists share. widget only gives access to it."""
+    colors = theme_colors(widget)
+    scheme = source_scheme(colors)
+    matches = {
+        "match": {"background_rgba": faded(colors["accent"], 0.25)},
+        "current": {
+            "foreground_rgba": colors["background"],
+            "background_rgba": colors["accent"],
+        },
+    }
+    font = Adw.StyleManager.get_default().get_monospace_font_name()
+    family = Pango.FontDescription.from_string(font).get_family() or "Monospace"
+    return Looks(colors, scheme, matches, family, CodeHighlighter(scheme).highlight)
 
 
 def theme_colors(widget):

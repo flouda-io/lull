@@ -48,6 +48,21 @@ class NoteView(GtkSource.View):
             "yank": faded(colors["accent"], 0.25),
         }
 
+    def when_sized(self, action):
+        """Do this now, or as soon as a new view is on screen. Scrolling in one without
+        a size moves the text into its corner, over the margins."""
+
+        def on_frame(*_):
+            if not self.get_height():
+                return GLib.SOURCE_CONTINUE
+            action()
+            return GLib.SOURCE_REMOVE
+
+        if self.get_height():
+            action()
+        else:
+            self.add_tick_callback(on_frame)
+
     # --- the caret
 
     def set_typing_below(self, typing):
