@@ -95,6 +95,7 @@ The usual vim keys work. These are worth knowing:
 | `:hide` | hide it again |
 | `:noh` | clear the search highlights, like `Esc` |
 | `:retab` | turn the tabs in a note into 4 spaces each |
+| `:clear-history` | delete the old versions of this note. It asks for a `!` first |
 | `:width 100` | make lines about 100 characters long. Normal is 120 |
 
 The bottom line shows vim's mode, the note's path and the viewing mode. A dot after the
@@ -170,6 +171,18 @@ A second window on the same folder starts empty, and does not keep its notes wit
 If two windows change the same note, the first one keeps its unsaved text. Before the
 second one closes, it asks about what it can't keep.
 
+### Versions
+
+Every `:w` keeps that version of the note, and the first one also keeps the file as it was
+before. A change by another program becomes a version too, once Lull notices it. Up to
+1,000 are kept for each note, and then the oldest go. If you go back to an
+earlier text, `:w` it and write something else after that, that becomes a branch.
+
+They also keep what you deleted from a note, such as a password. Only you can read them, and
+`:clear-history` deletes them.
+
+There is no way to look at them in Lull yet. Each is a compressed file, which `zcat` shows.
+
 ### Profiles
 
 `lull --profile work` keeps all of this apart from what you do without it, or in another
@@ -184,7 +197,7 @@ Nothing goes into your folders except the notes you save. Lull keeps the rest in
 default/home/you/notes/
   .lull/vault.json               the session, if you opened ~/notes as a vault
   .lull/unnamed/                 its notes without a name
-  .lull/notes/ideas.md/          what belongs to ideas.md, such as its unsaved text
+  .lull/notes/ideas.md/          what belongs to ideas.md, such as unsaved text and versions
   work/.lull/notes/plan.md/      the same for work/plan.md
 ```
 
@@ -268,6 +281,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `note.py` | an open note: its text, view and vim |
 | `session.py` | brings back a vault's session and unsaved text, and says when to store them |
 | `session_files.py` | how those look on disk |
+| `versions.py` | keeps every version of a note that was written |
 | `profile.py` | where on disk they are |
 | `disk_watch.py` | notices when the files of open notes change |
 | `text_changes.py` | what differs between two versions of a text |

@@ -35,6 +35,7 @@ from lull.search_tab import SearchTab
 from lull.session import Session
 from lull.session_files import StoredPanel
 from lull.suggestions import SuggestionList
+from lull.versions import Damaged, Versions
 from lull.vim_memory import VimMemory
 from lull.zoom import KEYS as ZOOM_KEYS
 from lull.zoom import Zoom
@@ -704,13 +705,20 @@ class Window(Adw.ApplicationWindow):
                 self.say(f"not saved: {path.name} {why} (:w! overwrites it)")
                 return False
             data = note.text.encode()
+            history = ""
+            if there is not None and there != data:
+                when = path.stat().st_mtime
+                history = self.keep_version(path, there, when, original=True)
             write(path, data)
         except OSError as error:
             self.say(f"not saved: {error.strerror}")
             return False
+        if there != data:
+            history = self.keep_version(path, data) or history
+        history = history and f", but {history}"
         if note.path not in (None, path):
             self._panel.refresh()
-            self.say(f"copy saved: {path.name}")
+            self.say(f"copy saved: {path.name}{history}")
             return True
         named = note.path is None
         if named:
@@ -723,20 +731,67 @@ class Window(Adw.ApplicationWindow):
         note.saved(data)
         self._show_path()
         self._panel.refresh()
-        self.say(f"saved: {path.name}" if name else "saved")
+        self.say((f"saved: {path.name}" if name else "saved") + history)
         return True
+
+    def keep_version(self, path, data, when=None, original=False):
+        """For the history of a note, see Versions.record(). Returns what went wrong, or
+        "". That is no reason not to save the note."""
+        versions = Versions(self._profile.note(path))
+        try:
+            try:
+                versions.record(data, when, original)
+            except Damaged as aside:
+                versions.record(data, when, original)
+                return f"its history was damaged, and is now in {aside}"
+        except OSError as error:
+            return f"this version is not in its history, {error.strerror}"
+        return ""
+
+    def clear_history(self, sure=False):
+        """:clear-history asks for the ! that deletes the versions of this note."""
+        path = self.note.path
+        if not path:
+            self.say("a note without a name has no history")
+            return
+        versions = Versions(self._profile.note(path))
+        try:
+            count = len(versions.load().versions)
+            if sure:
+                versions.clear()
+        except Damaged as aside:
+            self.say(
+                f"it was damaged, and is now in {aside} (:clear-history! deletes it)"
+            )
+            return
+        except OSError as error:
+            self.say(f"can't clear the history: {error.strerror}")
+            return
+        what = f"{count} version{'s' if count != 1 else ''}"
+        if sure:
+            self.say(f"history cleared: {what}")
+        elif count:
+            self.say(f"this deletes {what} of {path.name} for good: :clear-history!")
+        else:
+            self.say("this note has no history yet")
 
     def save_all(self):
         """:wa. Stops at a note that can't be saved, and shows it. Notes without a name
         are left to the session, if there is one."""
         kept = self._session.active
         unsaved = [n for n in self.open_notes if n.modified and (n.path or not kept)]
+        problems = []
         for note in unsaved:
             if not self.save_note(note=note):
                 why = self._message
                 self.go_to_note(note)
                 self.say(why)
                 return False
+            if self._message != "saved":
+                problems.append(f"{note.path.name} {self._message}")
+        if problems:
+            self.say("; ".join(problems))
+            return True
         self.say(f"saved: {len(unsaved)} notes" if len(unsaved) != 1 else "saved")
         return True
 

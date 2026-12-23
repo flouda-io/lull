@@ -9,7 +9,7 @@ QUIET = 300  # milliseconds without a change, so that the other program is done
 
 
 class DiskWatch:
-    """window has open_notes, ready and say."""
+    """window has open_notes, ready, keep_version and say."""
 
     def __init__(self, window):
         self._window = window
@@ -91,11 +91,15 @@ class DiskWatch:
                     return None
                 return "changed on disk (:w! keeps your text, :e! takes the file)"
             else:
+                old = note.text.encode() if note.on_disk else None
                 try:
                     note.take(data.decode(), data)
                 except UnicodeDecodeError:
                     note.set_apart()
                     return "not a text file any more, your text is still here"
+                before = self._stamps.get(note.id, stamp)
+                self._stamps[note.id] = stamp
+                return self._keep_versions(note.path, (old, before), (data, stamp))
         self._stamps[note.id] = stamp
         if now != note.on_disk and data is None and not told:
             note.set_apart()
@@ -103,6 +107,17 @@ class DiskWatch:
         if now == note.on_disk and data is not None and data == note.text.encode():
             note.saved(data)  # it is back after it was gone
         return None
+
+    def _keep_versions(self, path, old, new):
+        """Both are the content and the stamp of the file. Without a history, it starts
+        with the old one. Returns what went wrong, or None."""
+        problem = ""
+        for data, stamp in (old, new):
+            if data is not None:
+                when = stamp[1] and stamp[1] / 1e9
+                keep = self._window.keep_version
+                problem = keep(path, data, when, original=data is old[0]) or problem
+        return problem or None
 
 
 def _stamp(path):

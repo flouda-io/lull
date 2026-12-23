@@ -34,6 +34,8 @@ def note_commands(window):
         "hide": lambda _: hide_marks(True),
         "dim": lambda _: hide_marks(False),
         "retab": lambda _: _retab(window),
+        "clear-history": lambda _: window.clear_history(),
+        "clear-history!": lambda _: window.clear_history(sure=True),
         "width": lambda typed: _set_line_length(window, typed),
     }
 
