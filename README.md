@@ -117,6 +117,9 @@ to resize it, up to half of the window.
 `/` also finds what is in closed folders, and opens those from the second letter on.
 `Esc` while typing closes them again.
 
+The current note has its own color, and closed ones are dimmed. A dot means unsaved
+changes.
+
 Hidden files are not listed. Opening or closing a folder clears the undo history.
 
 ## Colors
@@ -132,7 +135,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | For | Names, each starting with `lull_` |
 | --- | --- |
 | The page | `background` `text` `accent` `selection` |
-| The explorer | `folder` |
+| The files in the panel | `folder` `current` `closed` |
 | Headings | `h1` `h2` `h3` `h4` `h5` `h6` |
 | Text | `bold` `bullet` `code` `link` `target` (a link's address) |
 | Callouts, such as `[!NOTE]` | `note` `tip` `important` `warning` `caution` |

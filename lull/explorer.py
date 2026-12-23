@@ -10,7 +10,7 @@ from gi.repository import Gdk, Gio, GLib, Graphene, Gtk, GtkSource, Pango
 from lull.colors import faded
 from lull.file_changes import INDENT, Problem, apply, find_changes
 from lull.line_origins import UNCLEAR, LineOrigins
-from lull.note_view import MARGIN, NoteView
+from lull.note_view import MARGIN, NoteView, fill
 from lull.preview import Decorations
 from lull.suggestions import Suggestion, best
 from lull.vim import Vim
@@ -52,7 +52,8 @@ class Explorer:
         buffer.set_highlight_matching_brackets(False)
         buffer.set_style_scheme(scheme)
         self._folder_tag = buffer.create_tag(None, foreground_rgba=colors["folder"])
-        self._note_tag = buffer.create_tag(None, weight=Pango.Weight.BOLD)
+        self._current_tag = buffer.create_tag(None, foreground_rgba=colors["current"])
+        self._closed_tag = buffer.create_tag(None, foreground_rgba=colors["closed"])
         self._origins = LineOrigins(buffer)
 
         self.view = view = _ListView(buffer=buffer)
@@ -68,6 +69,7 @@ class Explorer:
         view.set_auto_indent(True)  # so that o stays in the same folder
         view.set_colors(colors)
         view.preview = _Looks(buffer)
+        view.unsaved_rows = self._unsaved_rows
 
         scroller = Gtk.ScrolledWindow(child=view)
         scroller.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.AUTOMATIC)
@@ -465,15 +467,25 @@ class Explorer:
     # --- lines of the text
 
     def _color(self):
-        """Folders in their color, and the note that is open in bold."""
+        """Folders, the current note and closed ones differ. New lines are normal text."""
         note = self._window.note_path
         self._buffer.remove_all_tags(*self._buffer.get_bounds())
         for row, text in enumerate(self._texts()):
             ends = self._line_start(row), self._line_end(row)
             if text.rstrip().endswith("/"):
                 self._buffer.apply_tag(self._folder_tag, *ends)
-            elif note and self._origins.of[row : row + 1] == [note]:
-                self._buffer.apply_tag(self._note_tag, *ends)
+                continue
+            origin = self._origins.of[row] if row < len(self._origins.of) else None
+            if origin is not None and origin is not UNCLEAR:
+                tag = self._current_tag if origin == note else self._closed_tag
+                self._buffer.apply_tag(tag, *ends)
+
+    def _unsaved_rows(self):
+        """The lines of notes with unsaved changes, for a dot beside them."""
+        note = self._window.note_path
+        if not note or not self._window.note_changed:
+            return set()
+        return {row for row, origin in enumerate(self._origins.of) if origin == note}
 
     def _line(self, row):
         ends = self._line_start(row), self._line_end(row)
@@ -565,7 +577,10 @@ class _SearchInFolders:
 
 class _ListView(NoteView):
     """Without the empty space below that a note has to write in. Lines that are too
-    long end in "…", and scroll sideways while the cursor is in the part that is cut."""
+    long end in "…", and scroll sideways while the cursor is in the part that is cut.
+    unsaved_rows() returns the lines that get a dot."""
+
+    unsaved_rows = None
 
     def __init__(self, **properties):
         super().__init__(**properties)
@@ -595,24 +610,33 @@ class _ListView(NoteView):
         dots = self.create_pango_layout("…")
         buffer = self.get_buffer()
         cursor_line = buffer.get_iter_at_mark(buffer.get_insert()).get_line()
+        text_height = dots.get_pixel_size()[1]
+        unsaved = self.unsaved_rows()
         for start, top, height in self._visible_lines():
-            self._shorten(snapshot, dots, start, top, height, cursor_line)
+            end = self._shorten(snapshot, dots, start, top, height, cursor_line)
+            if start.get_line() in unsaved and end is not None:
+                size = text_height * 0.28
+                middle = top + height - text_height / 2
+                color = self.colors["text"]
+                fill(snapshot, color, end + size, middle, size, size / 2)
 
     def _shorten(self, snapshot, dots, start, top, height, cursor_line):
+        """Returns where the visible text ends, or None if it runs out of the panel."""
         end = start.copy()
         if not end.ends_line():
             end.forward_to_line_end()
         visible = self.get_visible_rect()
         side = visible.x + self.get_width()
-        if self.get_iter_location(end).x <= side - MARGIN:
-            return
+        end_x = self.get_iter_location(end).x
+        if end_x <= side - MARGIN:
+            return end_x
         # Cut before the first letter that would touch the dots.
         dots_width, dots_height = dots.get_pixel_size()
         limit = side - MARGIN - dots_width
         _, letter = self.get_iter_at_location(limit, top + height // 2)
         cut = self.get_iter_location(letter).x
         if start.get_line() == cursor_line and self._cursor_x() >= cut:
-            return  # the cursor is in there
+            return None  # the cursor is in there
 
         # Cover the rest, and draw what is behind the text once more. This is as high as
         # the highlight of a line, or it would cut into the one of the line above.
@@ -627,6 +651,7 @@ class _ListView(NoteView):
         snapshot.translate(place)
         snapshot.append_layout(dots, faded(self.colors["text"], 0.6))
         snapshot.restore()
+        return cut + dots_width
 
     def _on_click(self, *_):
         pass

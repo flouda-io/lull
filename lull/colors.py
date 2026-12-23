@@ -29,7 +29,10 @@ FALLBACKS = {
     "code": ("warning_color",),
     "bold": ("view_fg_color", "window_fg_color"),
     "bullet": ("view_fg_color", "window_fg_color"),
-    "folder": ("warning_color",),  # in the explorer
+    # In the Files tab:
+    "folder": ("warning_color",),
+    "current": ("accent_color", "accent_bg_color"),
+    "closed": ("view_fg_color", "window_fg_color"),  # dimmed, unless the theme has it
     # Callouts:
     "note": ("success_color",),
     "tip": ("accent_color", "accent_bg_color"),
@@ -77,6 +80,7 @@ LANGUAGE_NAMES = {
 def theme_colors(widget):
     # Deprecated in GTK 4.10 without a replacement for named colors.
     context = widget.get_style_context()
+    has_closed, _ = context.lookup_color("lull_closed")
     colors = {}
     for name, fallbacks in FALLBACKS.items():
         colors[name] = widget.get_color()
@@ -85,6 +89,8 @@ def theme_colors(widget):
             if found:
                 colors[name] = color
                 break
+    if not has_closed:
+        colors["closed"] = faded(colors["closed"], 0.6)
     return colors
 
 

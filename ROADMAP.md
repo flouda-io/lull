@@ -16,15 +16,15 @@ The steps are in order. What is under "Any time" depends on none of them.
 
 One panel with tabs, closed by default. It replaces a tab bar and any popup.
 
-- [ ] Split `explorer.py`: the panel (width, edge, showing and hiding) apart from
+- [x] Split `explorer.py`: the panel (width, edge, showing and hiding) apart from
   the file list. Each tab is then its own small piece.
 - [ ] Show clearly which tab is active, because `dd` means something else in each.
-- [ ] Show the current note's path, relative to the vault, at the bottom middle. It is on
+- [x] Show the current note's path, relative to the vault, at the bottom middle. It is on
   the same row as the mode and the `:` line, and stays when the panel is closed. A long
   path loses its start, not the note's name. It makes room when a `:` line gets long.
-- [ ] Always show the viewing mode at the bottom right: live, read-only or source. A
+- [x] Always show the viewing mode at the bottom right: live, read-only or source. A
   click goes to the next one, and the keyboard stays in the note.
-- [ ] Rename the normal viewing mode to live, and `:normal` to `:live`. Vim's mode at the
+- [x] Rename the normal viewing mode to live, and `:normal` to `:live`. Vim's mode at the
   bottom left says "normal" too.
 - [ ] A small dot for unsaved changes: after that path, and beside the note in the Files,
   Open and History tabs. In the Files tab it has to be drawn, not typed, because the

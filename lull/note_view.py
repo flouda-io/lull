@@ -285,7 +285,7 @@ class NoteView(GtkSource.View):
         elif kind == "bullet":
             size = place.height * 0.24
             x = _sign_center(place) - size / 2
-            _fill(snapshot, self.colors["bullet"], x, middle, size, size / 2)
+            fill(snapshot, self.colors["bullet"], x, middle, size, size / 2)
         else:
             self._draw_checkbox(snapshot, kind, _sign_center(place), middle, place)
 
@@ -294,13 +294,13 @@ class NoteView(GtkSource.View):
         x = center - size / 2
         inside = self.colors["background"]
         if kind == "done":
-            _fill(snapshot, self.colors["accent"], x, middle, size, 3)
+            fill(snapshot, self.colors["accent"], x, middle, size, 3)
             points = ((0.24, 0.02), (0.43, 0.2), (0.76, -0.2))
             _stroke(snapshot, inside, x, middle, size, points)
             return
         border = faded(self.colors["text"], 0.6)
-        _fill(snapshot, border, x, middle, size, 3)
-        _fill(snapshot, inside, x + 1.5, middle, size - 3, 2)
+        fill(snapshot, border, x, middle, size, 3)
+        fill(snapshot, inside, x + 1.5, middle, size - 3, 2)
         if kind == "dropped":
             _stroke(snapshot, border, x, middle, size, ((0.28, 0), (0.72, 0)))
 
@@ -350,7 +350,7 @@ def _rect(x, y, width, height):
     return Graphene.Rect().init(x, y, width, height)
 
 
-def _fill(snapshot, color, x, middle, size, radius):
+def fill(snapshot, color, x, middle, size, radius):
     _rounded(snapshot, color, _rect(x, middle - size / 2, size, size), radius)
 
 

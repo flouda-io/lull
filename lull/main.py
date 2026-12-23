@@ -300,6 +300,8 @@ class Window(Adw.ApplicationWindow):
 
     def _on_modified(self, buffer):
         self._dot.set_visible(buffer.get_modified())
+        if self._panel.tab:
+            self._panel.tab.view.queue_draw()  # it has dots too
 
     # --- the panel
 
