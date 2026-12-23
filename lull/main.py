@@ -25,6 +25,7 @@ from lull.explorer import Explorer
 from lull.files import fingerprint, note_path, read, short, write
 from lull.history import History, Place
 from lull.history_tab import HistoryTab
+from lull.image_moves import ImageMoves
 from lull.image_paste import ImagePaste
 from lull.links import LinkSuggestions, linked_path
 from lull.note import Note
@@ -780,24 +781,35 @@ class Window(Adw.ApplicationWindow):
             self.say(f"not saved: {path.name} is open too")
             return False
         known = note.on_disk if path == note.path else None
+        text, images = note.text, None
+        if note.path is None:
+            others = [other.text for other in self.open_notes if other is not note]
+            images = ImageMoves(text, self.folder, path.parent, others)
+            text = images.text
         try:
             there = read(path)
             if not force and there is not None and fingerprint(there) != known:
                 why = "already exists" if known is None else "changed on disk"
                 self.say(f"not saved: {path.name} {why} (:w! overwrites it)")
                 return False
-            data = note.text.encode()
+            data = text.encode()
             history = ""
             if there is not None and there != data:
                 when = path.stat().st_mtime
                 history = self.keep_version(path, there, when, original=True)
+            if images:
+                images.copy()
             write(path, data)
         except OSError as error:
+            if images:
+                images.undo()
             self.say(f"not saved: {error.strerror}")
             return False
         if there != data:
             base = note.base if note.path in (None, path) else None
             history = self.keep_version(path, data, base=base) or history
+        if images:
+            history = images.finish() or history
         history = history and f", but {history}"
         if note.path not in (None, path):
             self._panel.refresh()
@@ -812,7 +824,10 @@ class Window(Adw.ApplicationWindow):
         if named or note.modified:
             self.edited.add(note)  # maybe it was changed in an earlier session
         note.base, note.asides = None, []
-        note.saved(data)
+        if text == note.text:
+            note.saved(data)
+        else:
+            note.take(text, data)  # the paths of its images are different now
         self._show_path()
         self._panel.refresh()
         self.say((f"saved: {path.name}" if name else "saved") + history)

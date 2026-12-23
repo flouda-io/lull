@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Pastes an image from the clipboard: into a file next to the note, and as a line that
-shows it."""
+shows it. For a note without a name, the file goes into the vault's root."""
 
 import threading
 import time
@@ -8,12 +8,11 @@ import time
 from gi.repository import Gdk, GLib
 
 from lull.files import write
-
-FOLDER = "attachments"
+from lull.image_moves import FOLDER
 
 
 class ImagePaste:
-    """window has note, open_notes, say and files_added."""
+    """window has note, folder, say and files_added."""
 
     def __init__(self, window):
         self._window = window
@@ -25,11 +24,7 @@ class ImagePaste:
         clipboard = note.view.get_clipboard()
         if not _only_image(clipboard.get_formats()):
             return False
-        if not note.path:
-            self._window.say(
-                "an image goes next to its note, so name it first: :w name"
-            )
-            return True
+        folder = note.path.parent if note.path else self._window.folder
         # You can go on typing meanwhile, and the mark moves along.
         cursor = note.buffer.get_iter_at_mark(note.buffer.get_insert())
         mark = note.buffer.create_mark(None, cursor, True)
@@ -41,7 +36,7 @@ class ImagePaste:
                 self._window.say(f"can't paste the image: {error.message}")
                 return
             if texture:
-                arguments = texture, note.path.parent, finish
+                arguments = texture, folder, finish
                 threading.Thread(target=_save, args=arguments).start()
 
         def finish(path, problem):

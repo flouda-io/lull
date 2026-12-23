@@ -144,7 +144,7 @@ is for the edits in between.
 
 - [x] Show plain website addresses as links, without `[]()`.
 - [x] Show images written as `![]()`.
-- [ ] Paste images from the clipboard. They go into `attachments/` next to the open
+- [x] Paste images from the clipboard. They go into `attachments/` next to the open
   note, which is created if needed.
 - [ ] Notes with `![]()`. To decide: show the whole note, or only a link to it? mdBook
   won't show a whole note that way, and it is a lot more work.

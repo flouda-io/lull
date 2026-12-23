@@ -16,7 +16,8 @@ doesn't go in.
 - **Search** in all notes of the vault, as you type.
 - **Lists, checkboxes, quotes and callouts** such as `[!NOTE]`.
 - **Images** from your disk, for a `![](picture.png)` with a line for itself. Lull never
-  loads any from the web. Pasted ones go into `attachments/` next to the note.
+  loads any from the web. Pasted ones go into `attachments/` next to the note. As
+  long as it has no name, that is in the vault's root, and the first `:w` moves them.
 - **Tables** with lined-up columns that wrap, and **code blocks** with syntax highlighting.
 - **A side panel** with the open notes, and the files of the folder as text you can edit.
   It stays hidden until you ask for it.
@@ -310,6 +311,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `table_layout.py` | lines up tables |
 | `table_widths.py` | how wide each column of a table gets |
 | `table_cells.py` | cells that have to be drawn, because a column before the last one wraps |
+| `image_moves.py` | takes images along when a note gets its name |
 | `image_paste.py` | saves a pasted image, and writes its line |
 | `images.py` | finds and loads images, and makes room for them |
 | `text_layout.py` | what those three share |
