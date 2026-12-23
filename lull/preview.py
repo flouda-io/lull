@@ -165,6 +165,7 @@ class LivePreview:
         self.flush()
         self._tables.forget_plans(all_raw=self._revealed or not self.hide_marks)
         self._paint(0, len(self._lines) - 1)
+        self._view.measure_again()
 
     def set_raw_anchor(self, mark):
         self._raw_anchor = mark
@@ -268,6 +269,7 @@ class LivePreview:
         if self.mode == "read-only":
             self._skip_hidden()
         self._last_cursor = self._offset(self._buffer.get_insert())
+        self._view.measure_again()
 
     def _skip_hidden(self):
         """Without raw lines, the cursor would seem stuck while it is in hidden

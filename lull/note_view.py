@@ -63,6 +63,11 @@ class NoteView(GtkSource.View):
         else:
             self.add_tick_callback(on_frame)
 
+    def measure_again(self):
+        """After the text or its tags changed. GTK would only notice new line heights
+        while it draws, when it is too late for the scrollbar. It warns about that."""
+        self.queue_allocate()
+
     # --- the caret
 
     def set_typing_below(self, typing):
@@ -343,6 +348,7 @@ class NoteView(GtkSource.View):
 
     def _run_once(self, action):
         action()
+        self.measure_again()
         return GLib.SOURCE_REMOVE
 
 
