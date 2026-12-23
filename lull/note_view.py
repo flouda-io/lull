@@ -212,9 +212,8 @@ class NoteView(GtkSource.View):
             snapshot.append_color(color, box)
 
     def _highlight_sides(self):
-        scrolled = self.get_visible_rect().x  # only in a view that does not wrap
         beside = MARGIN - HIGHLIGHT_REACH
-        return scrolled + beside, scrolled + self.get_width() - beside
+        return beside, self.get_width() - beside
 
     def _draw_past_end(self, snapshot):
         """The current line and the caret, where there is no text yet."""

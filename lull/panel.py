@@ -13,10 +13,10 @@ EDGE = 8  # how close to the edge the mouse can drag it
 class Panel:
     """A tab has a widget, the text view in it, that view's zoom, and like Vim: status,
     typing, ready and handle_key. show() is for when it comes into sight, refresh() for
-    when notes or files changed meanwhile. For now there is one tab."""
+    when notes or files changed meanwhile."""
 
     def __init__(self):
-        self.tab = None
+        self.tab = None  # the one in sight
         self._width = WIDTH
         self._grabbed_at = 0  # how far from the edge the mouse holds it
         self._stack = Gtk.Stack()
@@ -37,15 +37,21 @@ class Panel:
         self.widget.add_overlay(edge)
 
     def add(self, tab):
+        """The first one is in sight until show() gets another."""
         self._stack.add_child(tab.widget)
-        self.tab = self.tab or tab
+        if self.tab is None:
+            self.tab = tab
 
     @property
     def visible(self):
         return self.widget.get_visible()
 
-    def show(self):
-        """Open it, or only go there if it is open already."""
+    def show(self, tab=None):
+        """Open it, or only go there if it is open already. Without a tab, it is the
+        last one again."""
+        if tab:
+            self.tab = tab
+            self._stack.set_visible_child(tab.widget)
         self.fit()
         self.widget.set_visible(True)
         self.tab.view.grab_focus()

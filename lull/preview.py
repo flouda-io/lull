@@ -139,7 +139,7 @@ class LivePreview:
         self._schedule()
 
     def set_mode(self, mode):
-        """normal shows the source on the cursor's line, read-only never does, and
+        """live shows the source on the cursor's line, read-only never does, and
         source shows nothing but plain text."""
         self.mode = mode
         # With letters of equal width, so that tables line up in the source.

@@ -29,7 +29,7 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 - [ ] A small dot for unsaved changes: after that path, and beside the note in the Files,
   Open and History tabs. In the Files tab it has to be drawn, not typed, because the
   text there is the file's name.
-- [ ] Colors in the Files tab, instead of bold. Bold also makes the spaces before the
+- [x] Colors in the Files tab, instead of bold. Bold also makes the spaces before the
   name narrower, so it sits a bit too far left.
 
   | Note | Color |
@@ -77,6 +77,8 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 ## 3. Sessions
 
 - [ ] Bring back the open notes, where the cursor was, unnamed notes and unsaved text.
+- [ ] Every unnamed note gets a UUID, and the session keeps it under that until it is
+  saved or closed. From step 2 on, `Ctrl+O` can go back to one by its UUID.
 - [ ] Bring back the settings: `:width`, text sizes and the panel's width.
 - [ ] Each vault has its own session, stored in its own place. Others can be picked on
   the command line.

@@ -21,9 +21,13 @@ class FileChanges(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(name)  # so that it shows where a file came from
         self.trashed = []
+        self.refused = set()  # what the trash does not take
 
     def trash(self, path):
-        self.trashed.append(str(path.relative_to(self.root)))
+        name = str(path.relative_to(self.root))
+        if name in self.refused:
+            raise OSError("no trash here")
+        self.trashed.append(name)
         shutil.rmtree(path) if path.is_dir() else path.unlink()
 
     def edit(self, *lines, closed=()):
@@ -152,6 +156,57 @@ class FileChanges(unittest.TestCase):
             )
         self.assertEqual(self.files(), before)
         self.assertEqual([*self.root.glob(".lull-*")], [])
+
+    def test_trashes_nothing_when_something_fails(self):
+        before = self.files()
+        # As above, and work goes to the trash.
+        with self.assertRaises(OSError):
+            self.edit(
+                ("house/", "home"),
+                ("    y.md", "a.md"),
+                ("b.md", "b.md"),
+                closed=("home",),
+            )
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.trashed, [])
+        self.assertEqual([*self.root.glob(".lull-*")], [])
+
+    def test_puts_everything_back_without_a_trash(self):
+        before = self.files()
+        self.refused = {"a.md"}
+        with self.assertRaises(OSError):
+            self.edit(*self.HOME, *self.WORK, ("a.md", "b.md"), closed=self.CLOSED)
+        self.assertEqual(self.files(), before)
+        self.assertEqual([*self.root.glob(".lull-*")], [])
+
+    def test_puts_a_moved_folder_back_without_a_trash(self):
+        before = self.files()
+        self.refused = {"work/deep/x.md"}
+        lines = (*self.HOME, ("deep/", "work/deep"), *self.BOTH)
+        with self.assertRaises(OSError):
+            self.edit(*lines, closed=("home",))
+        self.assertEqual(self.files(), before)
+        self.assertEqual([*self.root.glob(".lull-*")], [])
+
+    def test_says_what_is_in_the_trash_already(self):
+        self.refused = {"b.md"}
+        with self.assertRaisesRegex(OSError, "already in the trash: a.md"):
+            self.edit(*self.HOME, *self.WORK, closed=self.CLOSED)
+        self.assertEqual(self.files()["b.md"], "b.md")
+
+    def test_trash_a_note_and_give_its_name_to_another(self):
+        self.edit(*self.HOME, *self.WORK, ("a.md", "b.md"), closed=self.CLOSED)
+        self.assertEqual(self.files()["a.md"], "b.md")
+        self.assertNotIn("b.md", self.files())
+        self.assertEqual(self.trashed, ["a.md"])
+
+    def test_trash_from_a_folder_that_leaves_a_trashed_one(self):
+        lines = (*self.HOME, ("deep/", "work/deep"), *self.BOTH)
+        self.edit(*lines, closed=("home",))
+        self.assertTrue((self.root / "deep").is_dir())
+        self.assertNotIn("deep/x.md", self.files())
+        self.assertFalse((self.root / "work").exists())
+        self.assertEqual(self.trashed, ["work/deep/x.md", "work"])
 
 
 if __name__ == "__main__":

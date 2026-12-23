@@ -178,9 +178,10 @@ def apply(root, changes, trash):
     can. trash(path) must raise OSError too.
 
     Everything that moves waits in a hidden folder first. That way names can be
-    swapped, and folders can change places with what is in them."""
+    swapped, and folders can change places with what is in them. What goes to the trash
+    waits there too, because only the trash can't be undone: it comes last."""
     waiting = Path(tempfile.mkdtemp(prefix=".lull-", dir=root))
-    moved, made, copied = [], [], []
+    moved, made, copied, trashed = [], [], [], []
 
     def move(path, target):
         # Renaming would replace a file without a word.
@@ -190,6 +191,30 @@ def apply(root, changes, trash):
         path.rename(target)
         moved.append((path, target))
 
+    def trash_from_its_place(place, origin):
+        """The trash remembers where something was, to restore it. So it goes back
+        there for a moment, and whatever has that place now steps aside."""
+        folders = []
+        aside = waiting / "aside"
+        try:
+            _make_folders(origin.parent, folders)
+            taken = os.path.lexists(origin)
+            if taken:
+                origin.rename(aside)
+            place.rename(origin)
+            try:
+                trash(origin)
+                trashed.append(origin.name)
+            except OSError:
+                origin.rename(place)
+                raise
+            finally:
+                if taken:
+                    aside.rename(origin)
+        finally:
+            for folder in reversed(folders):
+                folder.rmdir()
+
     try:
         arriving = []
         for number, (origin, target) in enumerate(changes.copies):
@@ -198,21 +223,18 @@ def apply(root, changes, trash):
             _copy(origin, place)
             arriving.append((target, place, False))
 
-        # First what has to get out of a folder that goes to the trash.
-        def from_trash(move):
-            return any(path in move[0].parents for path in changes.trash)
-
-        moves = [(*one, waiting / str(i)) for i, one in enumerate(changes.moves)]
-        for origin, target, place in filter(from_trash, moves):
-            move(origin, place)
-            arriving.append((target, place, False))
-        for path in changes.trash:
-            if os.path.lexists(path):
-                trash(path)
-        for origin, target, place in moves:
-            if not from_trash((origin,)):
+        # The deepest first, so that everything gets out of a folder before it goes.
+        leaving = [*changes.moves, *((path, None) for path in changes.trash)]
+        leaving.sort(key=lambda one: _depth(one[0]), reverse=True)
+        unwanted = []
+        for number, (origin, target) in enumerate(leaving):
+            place = waiting / str(number)
+            if target:
                 move(origin, place)
                 arriving.append((target, place, False))
+            elif os.path.lexists(origin):
+                move(origin, place)
+                unwanted.append((place, origin))
 
         arriving += [(target, None, folder) for target, folder in changes.new]
         for target, place, folder in sorted(arriving, key=lambda one: _depth(one[0])):
@@ -222,8 +244,14 @@ def apply(root, changes, trash):
             elif not folder:
                 target.open("x").close()
                 made.append(target)
-    except OSError:
+        for place, origin in unwanted:
+            trash_from_its_place(place, origin)
+    except OSError as error:
         _put_back(moved, made)
+        if trashed:
+            names = ", ".join(trashed)
+            text = f"{error.strerror or error} (already in the trash: {names})"
+            raise OSError(text) from error
         raise
     finally:
         for place in copied:
@@ -253,6 +281,8 @@ def _make_folders(folder, made):
 
 def _put_back(moved, made):
     for path, target in reversed(moved):
+        if not os.path.lexists(target):
+            continue  # in the trash
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             if not os.path.lexists(path):

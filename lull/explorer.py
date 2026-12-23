@@ -577,7 +577,7 @@ class _SearchInFolders:
 
 class _ListView(NoteView):
     """Without the empty space below that a note has to write in. Lines that are too
-    long end in "…", and scroll sideways while the cursor is in the part that is cut.
+    long end in "…". The cursor's line scrolls sideways when the cursor gets there.
     unsaved_rows() returns the lines that get a dot."""
 
     unsaved_rows = None
@@ -585,19 +585,43 @@ class _ListView(NoteView):
     def __init__(self, **properties):
         super().__init__(**properties)
         self._idle = 0
+        self._scrolled = 0  # how far, for the line that is being drawn
         self.get_buffer().connect("notify::cursor-position", self._on_cursor)
+        self.connect("notify::hadjustment", self._on_adjustment)
+
+    def _on_adjustment(self, *_):
+        # This one says when the panel or the longest line gets another width.
+        self.get_hadjustment().connect("changed", self._on_cursor)
 
     def _on_cursor(self, *_):
         if not self._idle:
-            self._idle = GLib.idle_add(self._scroll_back)  # after vim has scrolled
+            # After vim has scrolled, and before anything is drawn.
+            high = GLib.PRIORITY_HIGH
+            self._idle = GLib.idle_add(self._scroll_line, priority=high)
 
-    def _scroll_back(self):
-        """Show the start of the lines again, as soon as the cursor allows it."""
+    def _scroll_line(self):
+        """Keep the cursor between the start of the name and the right margin, and show
+        the start of the line again as soon as that is possible."""
         self._idle = 0
+        buffer = self.get_buffer()
+        cursor = buffer.get_iter_at_mark(buffer.get_insert())
+        place = self.get_iter_location(cursor)
         scroll = self.get_hadjustment()
-        if scroll.get_value() and self._cursor_x() < self.get_width() - MARGIN:
+        least = place.x + place.width - (self.get_width() - MARGIN)
+        if least <= 0:
             scroll.set_value(0)
+        else:
+            most = place.x - self._name_x(cursor)
+            scroll.set_value(max(least, min(scroll.get_value(), most)))
         return GLib.SOURCE_REMOVE
+
+    def _name_x(self, where):
+        """Where the name on this line starts, after the spaces before it."""
+        start = where.copy()
+        start.set_line_offset(0)
+        while not start.ends_line() and start.get_char().isspace():
+            start.forward_char()
+        return self.get_iter_location(start).x
 
     def _cursor_x(self):
         buffer = self.get_buffer()
@@ -605,29 +629,86 @@ class _ListView(NoteView):
 
     def do_snapshot_layer(self, layer, snapshot):
         if layer != Gtk.TextViewLayer.ABOVE_TEXT:
+            self._scrolled = self.get_visible_rect().x
             NoteView.do_snapshot_layer(self, layer, snapshot)
             return
         dots = self.create_pango_layout("…")
         buffer = self.get_buffer()
         cursor_line = buffer.get_iter_at_mark(buffer.get_insert()).get_line()
-        text_height = dots.get_pixel_size()[1]
         unsaved = self.unsaved_rows()
+        scrolled = self._scrolled
         for start, top, height in self._visible_lines():
+            row = start.get_line()
+            stays = scrolled and row != cursor_line
+            if stays:
+                # GTK can only scroll all lines, so draw this one again in its place.
+                self._scrolled = 0
+                snapshot.save()
+                snapshot.translate(Graphene.Point().init(scrolled, 0))
+                self._cover(snapshot, start, top, height, 0, self.get_width())
+                self._draw_text(snapshot, start, top, height)
+            elif scrolled:
+                # The name must not run into the space before it.
+                left = scrolled + self._name_x(start)
+                self._cover(snapshot, start, top, height, scrolled, left)
             end = self._shorten(snapshot, dots, start, top, height, cursor_line)
-            if start.get_line() in unsaved and end is not None:
-                size = text_height * 0.28
-                middle = top + height - text_height / 2
-                color = self.colors["text"]
-                fill(snapshot, color, end + size, middle, size, size / 2)
+            if row in unsaved and end is not None:
+                self._draw_unsaved(snapshot, dots, end, top + height)
+            if stays:
+                snapshot.restore()
+                self._scrolled = scrolled
+
+    def _highlight_sides(self):
+        left, right = super()._highlight_sides()
+        return self._scrolled + left, self._scrolled + right
+
+    def _draw_unsaved(self, snapshot, dots, end, bottom):
+        text_height = dots.get_pixel_size()[1]
+        size = text_height * 0.28
+        middle = bottom - text_height / 2
+        fill(snapshot, self.colors["text"], end + size, middle, size, size / 2)
+
+    def _draw_text(self, snapshot, start, top, height):
+        """The text of a line as GTK draws it, with the colors of its tags."""
+        end = _line_end(start)
+        markup, where = "", start.copy()
+        while where.compare(end) < 0:
+            until = where.copy()
+            until.forward_to_tag_toggle(None)
+            if until.compare(end) > 0:
+                until = end
+            looks = {}
+            for tag in where.get_tags():  # the later ones win
+                for name in ("foreground", "background"):
+                    if tag.get_property(f"{name}-set"):
+                        looks[name] = _hex(tag.get_property(f"{name}-rgba"))
+            looks = "".join(f" {name}='{color}'" for name, color in looks.items())
+            text = GLib.markup_escape_text(where.get_text(until))
+            markup += f"<span{looks}>{text}</span>"
+            where = until
+        layout = self.create_pango_layout("")
+        layout.set_markup(markup)
+        x = self.get_iter_location(start).x
+        y = top + height - layout.get_pixel_size()[1]
+        snapshot.save()
+        snapshot.translate(Graphene.Point().init(x, y))
+        snapshot.append_layout(layout, self.colors["text"])
+        snapshot.restore()
+
+    def _cover(self, snapshot, start, top, height, left, right):
+        """Hide a part of a line, and draw what is behind the text once more. This
+        is as high as the highlight of a line, or it would cut into the one above."""
+        space = self.get_pixels_above_lines() / 2
+        rest = Graphene.Rect().init(left, top + space, right - left, height)
+        snapshot.push_clip(rest)
+        snapshot.append_color(self.colors["background"], rest)
+        self._draw_line(snapshot, start, top, height)
+        snapshot.pop()
 
     def _shorten(self, snapshot, dots, start, top, height, cursor_line):
         """Returns where the visible text ends, or None if it runs out of the panel."""
-        end = start.copy()
-        if not end.ends_line():
-            end.forward_to_line_end()
-        visible = self.get_visible_rect()
-        side = visible.x + self.get_width()
-        end_x = self.get_iter_location(end).x
+        side = self._scrolled + self.get_width()
+        end_x = self.get_iter_location(_line_end(start)).x
         if end_x <= side - MARGIN:
             return end_x
         # Cut before the first letter that would touch the dots.
@@ -636,16 +717,11 @@ class _ListView(NoteView):
         _, letter = self.get_iter_at_location(limit, top + height // 2)
         cut = self.get_iter_location(letter).x
         if start.get_line() == cursor_line and self._cursor_x() >= cut:
-            return None  # the cursor is in there
+            # The cursor is in there. Leave room for the caret after the last letter.
+            self._cover(snapshot, start, top, height, side - MARGIN + 2, side)
+            return None
 
-        # Cover the rest, and draw what is behind the text once more. This is as high as
-        # the highlight of a line, or it would cut into the one of the line above.
-        space = self.get_pixels_above_lines() / 2
-        rest = Graphene.Rect().init(cut, top + space, side - cut, height)
-        snapshot.push_clip(rest)
-        snapshot.append_color(self.colors["background"], rest)
-        self._draw_line(snapshot, start, top, height)
-        snapshot.pop()
+        self._cover(snapshot, start, top, height, cut, side)
         snapshot.save()
         place = Graphene.Point().init(cut, top + height - dots_height)
         snapshot.translate(place)
@@ -653,8 +729,14 @@ class _ListView(NoteView):
         snapshot.restore()
         return cut + dots_width
 
-    def _on_click(self, *_):
-        pass
+    def _on_click(self, _gesture, _presses, x, y):
+        """GTK takes a click for one on the scrolled line, so scroll back before it."""
+        _, y = self.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))
+        clicked, _ = self.get_line_at_y(y)
+        buffer = self.get_buffer()
+        cursor = buffer.get_iter_at_mark(buffer.get_insert())
+        if clicked.get_line() != cursor.get_line():
+            self.get_hadjustment().set_value(0)
 
     def go_past_end(self, _rows):
         self.scroll_mark_onscreen(self.get_buffer().get_insert())
@@ -680,6 +762,18 @@ class _Looks:
 
     def lay_out_tables(self):
         pass
+
+
+def _line_end(start):
+    end = start.copy()
+    if not end.ends_line():
+        end.forward_to_line_end()
+    return end
+
+
+def _hex(color):
+    parts = (color.red, color.green, color.blue, color.alpha)
+    return "#" + "".join(f"{round(part * 255):02x}" for part in parts)
 
 
 def _line_for(name, is_folder, depth):

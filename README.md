@@ -120,6 +120,8 @@ to resize it, up to half of the window.
 The current note has its own color, and closed ones are dimmed. A dot means unsaved
 changes.
 
+The end of a long name scrolls into sight when the cursor gets there.
+
 Hidden files are not listed. Opening or closing a folder clears the undo history.
 
 ## Colors
@@ -147,7 +149,9 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 
 | File | Job |
 | --- | --- |
-| `main.py` | the command line, the window, files, links and commands |
+| `main.py` | the command line, the window, the open note and its links |
+| `commands.py` | what the `:` commands do |
+| `bottom_line.py` | mode, path and viewing mode below the note |
 | `preview.py` | styles the text and hides syntax |
 | `markdown_spans.py` | finds out what is what in the markdown |
 | `treesitter.py` | talks to the tree-sitter library |

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The window, and everything about files. bin/lull starts it."""
+"""The window, with the open note, its file and its links. bin/lull starts it."""
 
 import argparse
 import re
@@ -15,16 +15,18 @@ gi.require_version("Adw", "1")
 gi.require_version("GtkSource", "5")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, GtkSource, Pango
 
+from lull.bottom_line import BottomLine
 from lull.colors import (
     CodeHighlighter,
     faded,
     source_scheme,
     theme_colors,
 )
+from lull.commands import note_commands
 from lull.completions import complete
 from lull.explorer import Explorer
 from lull.files import note_path, read, write
-from lull.note_view import MARGIN, Caret, NoteView
+from lull.note_view import MARGIN, NoteView
 from lull.panel import Panel
 from lull.preview import LivePreview
 from lull.suggestions import Source, Suggestion, SuggestionList, Suggestions
@@ -95,39 +97,15 @@ class Window(Adw.ApplicationWindow):
 
         self._column = Adw.ClampScrollable(child=view)
         self._zoom = Zoom(view, "note", TEXT_SIZE)
-        self._line_length = LINE_LENGTH
+        self.line_length = LINE_LENGTH
         self._set_column_width()
 
         scroller = Gtk.ScrolledWindow(child=self._column)
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.add_css_class("view")
 
-        self._status = Gtk.Label(ellipsize=Pango.EllipsizeMode.START)
-        self._caret = Caret()
-        self._remark = Gtk.Label(margin_start=18)
-        self._typing_line = Gtk.Box()
-        for part in (self._status, self._caret, self._remark):
-            self._typing_line.append(part)
-        # A long path loses its start, not the name of the note.
-        self._path_label = Gtk.Label(ellipsize=Pango.EllipsizeMode.START)
-        self._dot = Gtk.Label(label="•", margin_start=6, visible=False)
+        self._bottom_line = BottomLine(on_mode_click=self._next_mode)
         self._buffer.connect("modified-changed", self._on_modified)
-        path_line = Gtk.Box(margin_start=24, margin_end=24)
-        path_line.append(self._path_label)
-        path_line.append(self._dot)
-        path_line.add_css_class("dim-label")
-        self._mode = Gtk.Label(label="live")
-        self._mode.add_css_class("dim-label")
-        self._mode.set_cursor_from_name("pointer")
-        click = Gtk.GestureClick()
-        click.connect("pressed", self._next_mode)
-        self._mode.add_controller(click)
-        # The path is what gives way when the line at the left gets long.
-        bottom_line = Gtk.CenterBox(shrink_center_last=False)
-        bottom_line.set_start_widget(self._typing_line)
-        bottom_line.set_center_widget(path_line)
-        bottom_line.set_end_widget(self._mode)
-        bottom_line.add_css_class("status")
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         # As much room above the note as the bottom line takes below it. An empty line
@@ -139,7 +117,7 @@ class Window(Adw.ApplicationWindow):
         note_area = Gtk.Overlay(child=scroller)
         overlay = Gtk.Overlay(child=note_area, vexpand=True)
         box.append(overlay)
-        box.append(bottom_line)
+        box.append(self._bottom_line.widget)
         self.set_content(box)
 
         colors = theme_colors(view)
@@ -154,7 +132,7 @@ class Window(Adw.ApplicationWindow):
         highlighter = CodeHighlighter(scheme)
         self._preview = LivePreview(view, colors, monospace, highlighter.highlight)
         view.set_colors(colors)
-        self._caret.color = colors["accent"]
+        self._bottom_line.set_caret_color(colors["accent"])
         view.preview = self._preview
         match_colors = {
             "match": {"background_rgba": faded(colors["accent"], 0.25)},
@@ -166,46 +144,23 @@ class Window(Adw.ApplicationWindow):
         suggestion_list = SuggestionList(overlay, at_bottom=True)
         self._vim = Vim(
             view,
-            {
-                "w": self._save,
-                "w!": lambda name: self._save(name, force=True),
-                "wq": lambda name: self._save(name) and self.quit(),
-                "x": lambda name: self._save(name) and self.quit(),
-                "e": self._edit,
-                "e!": lambda name: self._edit(name, force=True),
-                "q": lambda _: self.quit(),
-                "q!": lambda _: self.quit(force=True),
-                # The same for now, with only one note open.
-                "wa": lambda _: self._save(),
-                "wqa": lambda _: self._save() and self.quit(),
-                "xa": lambda _: self._save() and self.quit(),
-                "qa": lambda _: self.quit(),
-                "qa!": lambda _: self.quit(force=True),
-                "live": lambda _: self._set_mode("live"),
-                "read-only": lambda _: self._set_mode("read-only"),
-                "readonly": lambda _: self._set_mode("read-only"),
-                "source": lambda _: self._set_mode("source"),
-                "retab": lambda _: self._retab(),
-                "width": self._set_line_length,
-                "hide": lambda _: self._preview.set_hide_marks(True),
-                "dim": lambda _: self._preview.set_hide_marks(False),
-            },
+            note_commands(self),
             self.show_status,
             self._preview.set_raw_anchor,
             match_colors,
             self._follow_link,
             self._go_back,
             self._preview.reveal,
-            lambda: self.say("read-only (:live to edit)"),
+            self.refuse_edit,
             self._go_forward,
             suggestion_list,
             lambda typed: complete(typed, self._folder),
             {"\\": self._panel.show},
         )
-        self._explorer = Explorer(
+        self._files = Explorer(
             self, folder, colors, scheme, match_colors, suggestion_list
         )
-        self._panel.add(self._explorer)
+        self._panel.add(self._files)
         note_area.add_overlay(self._panel.widget)
         self.connect("notify::focus-widget", self._on_focus)
         self.connect("realize", self._on_realize)
@@ -254,21 +209,15 @@ class Window(Adw.ApplicationWindow):
 
     def _set_column_width(self):
         # The column grows with the text, so lines keep about the same words.
-        letters = self._line_length * LETTER_WIDTH * self._zoom.factor
+        letters = self.line_length * LETTER_WIDTH * self._zoom.factor
         width = round(letters) + 2 * MARGIN
         self._column.set_maximum_size(width)
         # Otherwise it already gets narrower before the window is too small for it.
         self._column.set_tightening_threshold(width)
 
-    def _set_line_length(self, typed):
-        """:width 100 makes lines about that many characters long."""
-        if typed:
-            if not typed.isdecimal() or not 40 <= int(typed) <= 200:
-                self.say("a number from 40 to 200, such as :width 100")
-                return
-            self._line_length = int(typed)
-            self._set_column_width()
-        self.say(f"about {self._line_length} characters per line")
+    def set_line_length(self, letters):
+        self.line_length = letters
+        self._set_column_width()
 
     # --- messages
 
@@ -282,24 +231,20 @@ class Window(Adw.ApplicationWindow):
         else:
             active = self._panel.tab if self._in_panel else self._vim
             (text, remark), typing = active.status, active.typing
-        self._status.set_label(text)
-        self._remark.set_label(remark)
-        self._caret.set_visible(typing)
-        # Full strength while typing there, quiet otherwise.
-        if typing:
-            self._typing_line.remove_css_class("dim-label")
-        else:
-            self._typing_line.add_css_class("dim-label")
+        self._bottom_line.show(text, remark, typing)
+
+    def refuse_edit(self):
+        self.say("read-only (:live to edit)")
 
     def _show_path(self):
         path = self._path
         self.set_title(path.name if path else "new note")
         if path and self._folder in path.parents:
             path = path.relative_to(self._folder)
-        self._path_label.set_label(str(path or "new note"))
+        self._bottom_line.show_path(str(path or "new note"))
 
     def _on_modified(self, buffer):
-        self._dot.set_visible(buffer.get_modified())
+        self._bottom_line.show_unsaved(buffer.get_modified())
         if self._panel.tab:
             self._panel.tab.view.queue_draw()  # it has dots too
 
@@ -337,6 +282,10 @@ class Window(Adw.ApplicationWindow):
         self._panel.hide()
 
     @property
+    def note_view(self):
+        return self._view
+
+    @property
     def note_path(self):
         return self._path
 
@@ -344,17 +293,13 @@ class Window(Adw.ApplicationWindow):
     def note_changed(self):
         return self._buffer.get_modified()
 
-    def save_note(self):
-        return self._save()
-
     def open_note(self, path, force=False):
         """force drops unsaved changes, but only if the other note can be opened."""
         came_from = (self._path, self._cursor_offset())
         if not self._switch_to(path, force):
             return False
-        if came_from[0] not in (None, path):
-            self._history.append(came_from)
-            self._undone.clear()
+        if came_from[0] != path:
+            self._remember(came_from)
         return True
 
     def files_moved(self, relocate):
@@ -397,7 +342,7 @@ class Window(Adw.ApplicationWindow):
         self._buffer.place_cursor(self._buffer.get_start_iter())
         self._panel.refresh()
 
-    def _edit(self, name="", force=False):
+    def edit(self, name="", force=False):
         """:e opens a note by name. Without one, it reads this note again."""
         path = note_path(self._folder, name) if name else self._path
         if path is None:
@@ -407,9 +352,8 @@ class Window(Adw.ApplicationWindow):
             self.say("unsaved changes: :w first, or :e! to drop them")
             return
         came_from = (self._path, self._cursor_offset())
-        if self._open(path) and came_from[0] not in (None, path):
-            self._history.append(came_from)
-            self._undone.clear()
+        if self._open(path) and came_from[0] != path:
+            self._remember(came_from)
 
     # --- links
 
@@ -433,8 +377,7 @@ class Window(Adw.ApplicationWindow):
         came_from = (self._path, self._cursor_offset())
         if not self._switch_to(path):
             return True
-        self._history.append(came_from)
-        self._undone.clear()
+        self._remember(came_from)
         if anchor:
             # In another note, no heading comes before the link.
             after = came_from[1] if path == came_from[0] else 0
@@ -444,6 +387,12 @@ class Window(Adw.ApplicationWindow):
             else:
                 self._show_offset(offset)
         return True
+
+    def _remember(self, place):
+        """For Ctrl+O. There is no way back to a nameless note from another one."""
+        if place[0] or self._path is None:
+            self._history.append(place)
+        self._undone.clear()
 
     def _go_back(self):
         return self._travel(self._history, self._undone)
@@ -487,42 +436,24 @@ class Window(Adw.ApplicationWindow):
         self._buffer.place_cursor(self._buffer.get_iter_at_offset(offset))
         self._view.scroll_to_mark(self._buffer.get_insert(), 0, True, 0, 0.2)
 
-    def _set_mode(self, mode):
+    def set_mode(self, mode):
         self._view.set_editable(mode != "read-only")
         self._preview.set_mode(mode)
-        self._mode.set_label(mode)
+        self._bottom_line.show_mode(mode)
 
-    def _next_mode(self, *_):
+    def set_hide_marks(self, hide):
+        self._preview.set_hide_marks(hide)
+
+    def _next_mode(self):
         """A click on the viewing mode. The keyboard stays where it is."""
         if self._vim.inserting:
             self._vim.cancel()  # there may be nothing to insert into any more
         place = VIEWING_MODES.index(self._preview.mode) + 1
-        self._set_mode(VIEWING_MODES[place % len(VIEWING_MODES)])
-
-    # --- editing
-
-    def _retab(self):
-        """Turn the tabs a note already has into spaces. One undo brings them back."""
-        if not self._view.get_editable():
-            self.say("read-only (:live to edit)")
-            return
-        text = self._buffer.get_text(*self._buffer.get_bounds(), True)
-        tabs = [match.start() for match in re.finditer("\t", text)]
-        self._buffer.begin_user_action()
-        # From the end, so that the earlier positions stay right.
-        for offset in reversed(tabs):
-            line_start = text.rfind("\n", 0, offset) + 1
-            column = len(text[line_start:offset].expandtabs(TAB_WIDTH))
-            start = self._buffer.get_iter_at_offset(offset)
-            end = self._buffer.get_iter_at_offset(offset + 1)
-            self._buffer.delete(start, end)
-            self._buffer.insert(start, " " * (TAB_WIDTH - column % TAB_WIDTH))
-        self._buffer.end_user_action()
-        self.say(f"tabs replaced: {len(tabs)}")
+        self.set_mode(VIEWING_MODES[place % len(VIEWING_MODES)])
 
     # --- saving and closing
 
-    def _save(self, name="", force=False):
+    def save_note(self, name="", force=False):
         """:w, or :w name. That names a new note, or saves a copy of another one."""
         path = note_path(self._folder, name) if name else self._path
         if path is None:
@@ -558,7 +489,7 @@ class Window(Adw.ApplicationWindow):
 
     def quit(self, force=False):
         if force:
-            self._explorer.drop_changes()
+            self._files.drop_changes()
             self._buffer.set_modified(False)
         # Later, because vim is still busy running this command.
         GLib.idle_add(self.close)
@@ -567,8 +498,8 @@ class Window(Adw.ApplicationWindow):
         if self._buffer.get_modified():
             self.say("unsaved changes: :w to save, :q! to drop them")
             return True
-        if self._explorer.has_changes:
-            self._panel.show()
+        if self._files.has_changes:
+            self._panel.show(self._files)
             self.say("unsaved changes here: :w to apply them, :qa! to drop them")
             return True
         return False
