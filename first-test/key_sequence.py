@@ -16,6 +16,7 @@ class KeySequence:
         self.reset()
 
     def reset(self):
+        self.typed = ""  # the command so far, such as di
         self._waiting_for = None  # or "key", "g" (what follows one) or "motion"
         self._counting = False
 
@@ -24,6 +25,7 @@ class KeySequence:
         middle = self._waiting_for is not None
         if not char:
             return middle  # Shift and friends
+        self.typed = self.typed + char if middle else char
         if ctrl or char == "\x1b":
             self.reset()
         elif char.isdigit() and self._waiting_for == "motion":

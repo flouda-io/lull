@@ -5,9 +5,11 @@ import re
 
 from gi.repository import Gdk, GLib, GObject, Gtk, GtkSource
 
+import text_objects
 from key_sequence import KeySequence
 from search import Search
 from vim_block import VisualBlock
+from yank_flash import YankFlash
 
 # Keys that fill vim's own register, so p stops pasting the last block.
 YANKING = set("ydcxsYDCXS")
@@ -16,6 +18,14 @@ CHANGING = set("dcxspDCXSPiIaAoOrRJ~<>=g")
 CLIPBOARD = '"+'  # typed before a key such as y, it means the system clipboard
 # :s with any range, such as :s/a/b/ or :%s#a#b#g.
 SUBSTITUTE = re.compile(r":.*?s[^\w\s]")
+WRITING = set("iIaAoOpP")  # keys that put new text at the cursor
+# Such as diw or yi", or only iw in visual mode.
+TEXT_OBJECT = re.compile(r"(g[uU~]|[ydc<>=])?\d*([ia])(.?)", re.DOTALL)
+# What does the same to a selection as gu does before a motion.
+IN_VISUAL = {"gu": "u", "gU": "U", "g~": "~"}
+# Vim runs these even when Escape follows, and y Escape would empty the clipboard.
+# So they wait here until the next key.
+HELD_BACK = "y<>="
 # The name of replace mode, in the language GtkSourceView shows it in.
 REPLACE = GLib.dgettext("gtksourceview-5", "-- REPLACE --")
 
@@ -52,9 +62,13 @@ class Vim:
         self._paste_clipboard = True
         self._repeat_pastes = False  # would . paste the clipboard?
         self._keys = KeySequence()
+        self._register = ""  # a register typed before the current command
+        self._held = ""  # an operator the built-in vim has not seen yet
         self._context = GtkSource.VimIMContext.new()
         self._search = Search(view, colors, self._go_to, on_status)
         self._block = VisualBlock(view, self._send_key, set_raw_anchor, colors["block"])
+        # Last, so that it shows on top of a selected block.
+        self._flash = YankFlash(view.get_buffer(), colors["match"])
 
         keys = Gtk.EventControllerKey.new()
         keys.set_im_context(self._context)
@@ -67,8 +81,13 @@ class Vim:
         self._context.connect("notify::command-text", self._on_notify)
 
     @property
+    def typing(self):
+        """Is the bottom line being typed in, by a search or a ":" command?"""
+        return self._search.typing or self._bar.startswith(":")
+
+    @property
     def status(self):
-        """The mode or the ":" line being typed, then any half-typed command."""
+        """The mode or the line being typed, then a remark or a half-typed command."""
         if self._search.typing:
             return self._search.status
         bar = self._bar
@@ -76,8 +95,7 @@ class Vim:
             bar = "visual block" if self._block.active else "normal"
         elif bar.startswith("-- "):
             bar = bar.strip("- ").lower()
-        pending = self._pending.replace(CLIPBOARD, "")
-        return f"{bar}   {pending}" if pending else bar
+        return bar, self._pending.replace(CLIPBOARD, "")
 
     def handle_key(self, keyval, state):
         """Must see every key first. True means the key is used up."""
@@ -93,13 +111,27 @@ class Vim:
         other = Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK
         if state & other:
             return False
+        if self._view.rows_past_end and not self._stays_past_end(keyval, char, ctrl):
+            self._settle_past_end(keyval, char, ctrl)
         if ctrl and char == "C":
             self._copy_selection()
             return True
         if self._block.active or (self._bar and not self._in_visual):
             self._keys.reset()
         elif self._keys.feed(char, ctrl, self._in_visual):
+            if self._text_object():
+                return True
+            self._release_operator(keyval, char, ctrl)
             return False  # vim is waiting for exactly this key
+        if not ctrl and self._move_past_end(keyval, char):
+            return True
+        self._register = self._pending
+        if char == "%" and not ctrl and self._match():
+            return True
+        if char in tuple(HELD_BACK) and not (ctrl or self._bar or self._block.active):
+            self._held = char
+            return True
+        self._flash_yank("" if ctrl else char)
         if char and not ctrl:
             self._choose_register(char)
         if self._handle_search(keyval, char, ctrl):
@@ -109,9 +141,11 @@ class Vim:
             return False  # insert, visual, or a ":" line being typed
         if self._block.active:
             yanks = char == "y" and not ctrl and not self._block.waiting
+            ranges = self._block.ranges()
             used = self._block.handle(keyval, char, ctrl)
             if yanks:
                 self._copy("\n".join(self._block.register))
+                self._flash.show(ranges)
             self._on_status()
             return used
         if self._pending:
@@ -128,6 +162,63 @@ class Vim:
             self._block.paste(after=char == "p")
             return True
         return False
+
+    def _stays_past_end(self, keyval, char, ctrl):
+        """j, k, or a count for them."""
+        if self._bar or self._block.active or ctrl:
+            return False
+        counts = char.isdigit() and (char != "0" or bool(self._pending))
+        return counts or char in tuple("jk") or keyval in (Gdk.KEY_Down, Gdk.KEY_Up)
+
+    def _move_past_end(self, keyval, char):
+        """j goes on below the last line, and k comes back."""
+        down = char == "j" or keyval == Gdk.KEY_Down
+        up = char == "k" or keyval == Gdk.KEY_Up
+        pending, rows = self._pending, self._view.rows_past_end
+        if not (down or up) or self._bar or self._block.active:
+            return False
+        if pending and not pending.isdigit():
+            return False  # the second key of something like "a
+        if not rows:
+            buffer = self._view.get_buffer()
+            cursor = buffer.get_iter_at_mark(buffer.get_insert())
+            if up or cursor.get_line() < buffer.get_line_count() - 1:
+                return False
+        count = int(pending or 1)
+        if pending:
+            self._send_key(Gdk.KEY_Escape)
+        if up and count > rows:
+            # The rest of the way is through the text.
+            self._view.go_past_end(0)
+            for digit in str(count - rows):
+                self._send_key(Gdk.unicode_to_keyval(ord(digit)))
+            self._send_key(Gdk.KEY_k)
+        else:
+            self._view.go_past_end(rows + count if down else rows - count)
+        return True
+
+    def _settle_past_end(self, keyval, char, ctrl):
+        """The caret is below the last line. Add lines up to it if this key writes
+        there, or else go back to the last line."""
+        if _is_modifier(keyval):
+            return  # only a Shift on its way to a capital
+        rows = self._view.rows_past_end
+        self._view.go_past_end(0)
+        if self._bar:
+            inserting = not self._in_visual and not self.typing
+            writes = inserting and (char.isprintable() or char in "\r\t")
+        else:
+            writes = char in WRITING and not self._block.active and not self._pending
+        if ctrl or not char or not writes:
+            return
+        if char == "o" and not self._bar:
+            rows -= 1  # o adds the last one itself
+        buffer = self._view.get_buffer()
+        buffer.begin_user_action()
+        buffer.insert(buffer.get_end_iter(), "\n" * rows)
+        buffer.end_user_action()
+        buffer.place_cursor(buffer.get_end_iter())
+        self._view.scroll_mark_onscreen(buffer.get_insert())
 
     def _handle_search(self, keyval, char, ctrl):
         """The keys that start, repeat or clear a search."""
@@ -167,6 +258,130 @@ class Vim:
         if cursor.get_offset() != offset and not self._bar:
             buffer.place_cursor(buffer.get_iter_at_offset(offset))
 
+    # --- text objects
+
+    def _text_object(self):
+        """Take the keys the built-in vim gets wrong or doesn't know. It has no
+        text objects in visual mode, and only knows them after c and d."""
+        typed = TEXT_OBJECT.fullmatch(self._keys.typed)
+        visual = self._in_visual
+        if not typed or bool(typed[1]) == visual:
+            return False
+        operator, which, kind = typed.groups()
+        built_in = operator in ("c", "d")
+        if not kind:
+            return not built_in  # wait for the next key
+        if built_in and kind in "ps":
+            return False
+        self._held = ""
+        text, at = self._text(), self._cursor_offset()
+        found = text_objects.find(text, at, which == "a", kind)
+        if visual:
+            if found and found.start < found.end:
+                self._select(found)
+            return True
+        if built_in and found and self._help_built_in(text, at, which, kind):
+            return False
+        self._send_key(Gdk.KEY_Escape)
+        if found:
+            self._operate(operator, found)
+        return True
+
+    def _release_operator(self, keyval, char, ctrl):
+        """The next key is here, so vim can have the operator. Escape drops it."""
+        if not self._held or _is_modifier(keyval):
+            return
+        operator, self._held = self._held, ""
+        if not ctrl and char != "\x1b":
+            self._flash_yank(operator)
+            self._choose_register(operator)
+            self._type(operator)
+
+    def _help_built_in(self, text, at, which, kind):
+        """Put the cursor where the built-in c and d find the right text. They are
+        better than our own way, because . can repeat them. False if they can't."""
+        if kind == "w" or (kind == "W" and which == "a"):
+            return True
+        if kind == "W":
+            word = text_objects.find(text, at, False, "W")
+            if text[word.start].isspace():
+                return True
+            cursor, works = word.start, word.end - word.start > 1
+        elif kind in text_objects.QUOTES:
+            first, last = text_objects.quoted(text, at, kind)
+            cursor, works = last, text.rfind(kind, 0, last) == first
+            if kind == "`":  # it doesn't notice when it is on one of these
+                cursor = last - 1
+                works = works and cursor > first and text[cursor] != "'"
+        else:
+            pair = text_objects.BRACKETS[kind]
+            if kind == "B":
+                return False  # it only knows { and }
+            _, cursor = text_objects.enclosing(text, at, pair)
+            works = True
+        if works:
+            buffer = self._view.get_buffer()
+            buffer.place_cursor(buffer.get_iter_at_offset(cursor))
+        return works
+
+    def _select(self, found):
+        """Change the selection of visual mode. This moves both of its ends."""
+        self._type("V" if found.linewise else "v")
+        if self._pending:
+            self._type("oo")  # forget a count
+        self._go_to(found.start)
+        self._type("o")
+        self._go_to(found.end - 1)
+
+    def _operate(self, operator, found):
+        """Use an operator from normal mode, by selecting the text first."""
+        buffer = self._view.get_buffer()
+        buffer.place_cursor(buffer.get_iter_at_offset(found.start))
+        if found.start == found.end:
+            if operator == "c":
+                self._type("i")
+            return
+        self._type("V" if found.linewise else "v")
+        self._go_to(found.end - 1)
+        register = re.search(r'"(.)', self._register)
+        if register:
+            self._type(register[0])
+        self._flash_yank(operator)
+        self._choose_register(operator[0])
+        self._type(IN_VISUAL.get(operator, operator))
+
+    def _match(self):
+        """% between brackets or quotes. 50% is left to the built-in vim."""
+        if (self._bar and not self._in_visual) or self._pending:
+            return False
+        place = text_objects.match(self._text(), self._cursor_offset())
+        if place is not None:
+            self._go_to(place)
+        return True
+
+    def _text(self):
+        buffer = self._view.get_buffer()
+        return buffer.get_text(*buffer.get_bounds(), True)
+
+    def _cursor_offset(self):
+        """The character the cursor is on. A selection ends just after it."""
+        buffer = self._view.get_buffer()
+        cursor, other = (
+            buffer.get_iter_at_mark(mark).get_offset()
+            for mark in (buffer.get_insert(), buffer.get_selection_bound())
+        )
+        if cursor <= other:
+            return cursor
+        where = buffer.get_iter_at_offset(cursor)
+        if where.starts_line():
+            where.backward_line()  # after V, which hides the real column
+            return where.get_offset()
+        return cursor - 1
+
+    def _type(self, keys):
+        for char in keys:
+            self._send_key(Gdk.unicode_to_keyval(ord(char)))
+
     # --- the clipboard
 
     def _choose_register(self, char):
@@ -188,6 +403,15 @@ class Vim:
         if yanks or pastes or (char == "." and self._repeat_pastes and not visual):
             self._type_clipboard()
 
+    def _flash_yank(self, char):
+        """Light up what this key yanks. y has a selection in visual mode only."""
+        if self._in_visual:
+            self._flash.expect(False)
+            if char == "y":
+                self._flash.show_selection()
+        else:
+            self._flash.expect(char in ("y", "Y") and not self._bar)
+
     def _type_clipboard(self):
         quote, plus = (Gdk.unicode_to_keyval(ord(char)) for char in CLIPBOARD)
         if self._send_key(quote) and not self._send_key(plus):
@@ -199,9 +423,11 @@ class Vim:
         bounds = buffer.get_selection_bounds()
         if self._block.active:
             self._copy(self._block.text())
+            self._flash.show(self._block.ranges())
         elif bounds:
             # True: include hidden characters. It is the source that gets copied.
             self._copy(buffer.get_text(*bounds, True))
+            self._flash.show_selection()
 
     def _copy(self, text):
         value = GObject.Value(str, text)
@@ -284,3 +510,8 @@ class Vim:
         self._context.execute_command(":s/(?!)//")
         self._reveal(False)
         return GLib.SOURCE_REMOVE
+
+
+def _is_modifier(keyval):
+    """Shift and friends, which come before the key they change."""
+    return 0xFFE1 <= keyval <= 0xFFEE or 0xFE00 <= keyval <= 0xFE0F

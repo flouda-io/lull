@@ -46,6 +46,7 @@ The usual vim keys work. These are worth knowing:
 | --- | --- |
 | `Enter` or `gd` | follow the link under the cursor, or the only one on the line |
 | `Ctrl+O` | go back |
+| `%` | jump between matching brackets or quotes |
 | `/` `?` `n` `N` `*` `#` | search |
 | `Esc` | clear the search highlights |
 | `Ctrl+V` | visual block |
@@ -63,6 +64,9 @@ The usual vim keys work. These are worth knowing:
 | `:hide` | hide it again |
 | `:retab` | turn the tabs in a note into 4 spaces each |
 
+Click below the end of a note, or keep pressing `j`, to write there. Lull adds the
+empty lines in between once you start.
+
 Search patterns are Python regular expressions, and case-sensitive. Start one with
 `(?i)` to ignore case.
 
@@ -78,7 +82,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 
 | For | Names, each starting with `lull_` |
 | --- | --- |
-| The page | `background` `text` `accent` |
+| The page | `background` `text` `accent` `selection` |
 | Headings | `h1` `h2` `h3` `h4` `h5` `h6` |
 | Text | `bold` `bullet` `code` `link` `target` (a link's address) |
 | Callouts, such as `[!NOTE]` | `note` `tip` `important` `warning` `caution` |
@@ -101,7 +105,9 @@ Everything is in `first-test/`:
 | `colors.py` | gets colors from the theme, and colors code |
 | `vim.py` | the only way into vim |
 | `key_sequence.py` | knows when a vim command is half typed |
+| `text_objects.py` | finds what `iw`, `i"` or `%` mean |
 | `vim_block.py` | visual block mode |
+| `yank_flash.py` | lights up yanked text for a moment |
 | `search.py` | search |
 
 ## Not planned

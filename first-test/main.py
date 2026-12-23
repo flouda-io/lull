@@ -20,8 +20,14 @@ gi.require_version("Adw", "1")
 gi.require_version("GtkSource", "5")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, GtkSource, Pango
 
-from colors import CodeHighlighter, faded, source_scheme, theme_colors
-from note_view import MARGIN, NoteView
+from colors import (
+    SELECTION_STRENGTH,
+    CodeHighlighter,
+    faded,
+    source_scheme,
+    theme_colors,
+)
+from note_view import MARGIN, Caret, NoteView
 from preview import LivePreview
 from vim import Vim
 
@@ -71,7 +77,6 @@ class Window(Adw.ApplicationWindow):
         view.set_left_margin(MARGIN)
         view.set_right_margin(MARGIN)
         view.set_top_margin(48)
-        view.set_bottom_margin(48)
         view.set_tab_width(TAB_WIDTH)
         view.set_indent_width(TAB_WIDTH)
         view.set_insert_spaces_instead_of_tabs(True)
@@ -90,13 +95,17 @@ class Window(Adw.ApplicationWindow):
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.add_css_class("view")
 
-        self._status = Gtk.Label(xalign=0)
-        self._status.add_css_class("status")
-        self._status.add_css_class("dim-label")
+        self._status = Gtk.Label(ellipsize=Pango.EllipsizeMode.START)
+        self._caret = Caret()
+        self._remark = Gtk.Label(margin_start=18)
+        self._bottom_line = Gtk.Box()
+        self._bottom_line.add_css_class("status")
+        for part in (self._status, self._caret, self._remark):
+            self._bottom_line.append(part)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.append(scroller)
-        box.append(self._status)
+        box.append(self._bottom_line)
         self.set_content(box)
 
         colors = theme_colors(view)
@@ -109,6 +118,7 @@ class Window(Adw.ApplicationWindow):
         highlighter = CodeHighlighter(scheme)
         self._preview = LivePreview(view, colors, monospace, highlighter.highlight)
         view.colors = colors
+        self._caret.color = colors["accent"]
         view.preview = self._preview
         self._vim = Vim(
             view,
@@ -132,8 +142,7 @@ class Window(Adw.ApplicationWindow):
             self._preview.set_raw_anchor,
             {
                 "block": {
-                    "foreground_rgba": colors["background"],
-                    "background_rgba": colors["text"],
+                    "background_rgba": faded(colors["selection"], SELECTION_STRENGTH),
                 },
                 "match": {"background_rgba": faded(colors["accent"], 0.25)},
                 "current": {
@@ -188,7 +197,18 @@ class Window(Adw.ApplicationWindow):
         self._show_status()
 
     def _show_status(self):
-        self._status.set_label(self._message or self._vim.status)
+        if self._message:
+            text, remark, typing = self._message, "", False
+        else:
+            (text, remark), typing = self._vim.status, self._vim.typing
+        self._status.set_label(text)
+        self._remark.set_label(remark)
+        self._caret.set_visible(typing)
+        # Full strength while typing there, quiet otherwise.
+        if typing:
+            self._bottom_line.remove_css_class("dim-label")
+        else:
+            self._bottom_line.add_css_class("dim-label")
 
     # --- the file
 

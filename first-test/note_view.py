@@ -9,6 +9,8 @@ from colors import faded
 MARGIN = 24
 QUOTE_INDENT = 18
 BAR_WIDTH = 3
+HIGHLIGHT_REACH = 6  # how far the current line sticks out beside the text
+HIGHLIGHT_RADIUS = 6
 ROW_SPACE = 14  # above a table row that has a line above it
 ROW_LINE = 5  # where in that space the line goes: letters need less room above it
 
@@ -19,7 +21,82 @@ class NoteView(GtkSource.View):
     preview = None
     colors = None
     _font = None  # what lists and tables were last measured with
-    _measured_width = 0
+    _measured_size = (0, 0)
+    _searching = False
+    _caret_away = False
+    _caret_was_visible = True
+    _rows_past_end = 0  # how far below the last line was clicked
+
+    def __init__(self, **properties):
+        super().__init__(**properties)
+        click = Gtk.GestureClick()
+        # Before GTK's own handling, which moves the cursor to the last line.
+        click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        click.connect("pressed", self._on_click)
+        self.add_controller(click)
+
+    # --- the caret
+
+    def set_searching(self, searching):
+        """Hide the caret here while a search is typed in the bottom line."""
+        self._searching = searching
+        self._update_caret()
+
+    @property
+    def rows_past_end(self):
+        return 0 if self.get_buffer().get_has_selection() else self._rows_past_end
+
+    @rows_past_end.setter
+    def rows_past_end(self, rows):
+        self._rows_past_end = rows
+        self._update_caret()
+        self.queue_draw()
+
+    def go_past_end(self, rows):
+        """Put the caret this far below the last line, and scroll to it."""
+        height = self._row_height()
+        # No further than what still fits below a last line at the top.
+        rows = self.rows_past_end = min(rows, self.get_bottom_margin() // height)
+        if not rows:
+            self.scroll_mark_onscreen(self.get_buffer().get_insert())
+            return
+        visible = self.get_visible_rect()
+        bottom = self._text_bottom() + rows * height
+        hidden_below = bottom - (visible.y + visible.height)
+        hidden_above = visible.y - (bottom - height)
+        scroll = self.get_vadjustment()
+        if hidden_below > 0:
+            scroll.set_value(scroll.get_value() + hidden_below)
+        elif hidden_above > 0:
+            scroll.set_value(scroll.get_value() - hidden_above)
+
+    def _update_caret(self):
+        # Below the last line we draw the caret ourselves. Vim hides it too at times,
+        # for ":" and some selections, so put back what was there.
+        away = self._searching or bool(self._rows_past_end)
+        if away and not self._caret_away:
+            self._caret_was_visible = self.get_cursor_visible()
+            self.set_cursor_visible(False)
+        elif self._caret_away and not away:
+            self.set_cursor_visible(self._caret_was_visible)
+        self._caret_away = away
+
+    def _on_click(self, _gesture, _presses, x, y):
+        if not self.get_cursor_visible() and not self._rows_past_end:
+            return  # the caret is in the bottom line
+        _, y = self.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))
+        below = y - self._text_bottom()
+        self.rows_past_end = below // self._row_height() + 1 if below >= 0 else 0
+
+    def _text_bottom(self):
+        top, height = self.get_line_yrange(self.get_buffer().get_end_iter())
+        return top + height
+
+    def _row_height(self):
+        text_height = self.create_pango_layout("0").get_pixel_size()[1]
+        return text_height + self.get_pixels_above_lines()
+
+    # --- drawing
 
     def do_snapshot_layer(self, layer, snapshot):
         # GtkSourceView's own drawing is left out on purpose. We use none of it,
@@ -37,15 +114,32 @@ class NoteView(GtkSource.View):
             if not where.forward_line():
                 break
 
+        if self.rows_past_end:
+            self._draw_past_end(snapshot)
+
+    def _draw_past_end(self, snapshot):
+        """The current line and the caret, where there is no text yet."""
+        height, above = self._row_height(), self.get_pixels_above_lines()
+        top = self._text_bottom() + (self.rows_past_end - 1) * height
+        self._draw_highlight(snapshot, top + above / 2, height)
+        letter = self.create_pango_layout("0").get_pixel_size()[0]
+        width = letter if self.get_overwrite() else 2  # overwrite is normal mode
+        caret = _rect(MARGIN, top + above, width, height - above)
+        snapshot.append_color(self.colors["accent"], caret)
+
+    def _draw_highlight(self, snapshot, top, height):
+        left = MARGIN - HIGHLIGHT_REACH
+        line = _rect(left, top, self.get_width() - 2 * left, height)
+        _rounded(snapshot, faded(self.colors["text"], 0.05), line, HIGHLIGHT_RADIUS)
+
     def _draw_line(self, snapshot, start, top, height):
         found = self.preview.decorations(start.get_offset())
         text = self.colors["text"]
         width = self.get_width() - 2 * MARGIN
-        if found.current:
+        if found.current and not self.rows_past_end:
             # Halfway into the space above, so the text sits in the middle.
             space = ROW_LINE if found.row_line else self.get_pixels_above_lines() / 2
-            line = _rect(MARGIN / 2, top + space, width + MARGIN, height)
-            snapshot.append_color(faded(text, 0.05), line)
+            self._draw_highlight(snapshot, top + space, height)
         for depth, color in enumerate(found.quotes):
             bar = _rect(MARGIN + depth * QUOTE_INDENT, top, BAR_WIDTH, height)
             snapshot.append_color(faded(self.colors[color], 0.6), bar)
@@ -120,12 +214,18 @@ class NoteView(GtkSource.View):
     def _check_font(self):
         """Lists and tables are measured, so look again when that would change."""
         font = self.get_pango_context().get_font_description().to_string()
-        width = self.get_width()
+        size = self.get_width(), self.get_height()
         if font != self._font:
             GLib.idle_add(self._run_once, self.preview.lay_out)
-        if width != self._measured_width or font != self._font:
+        if size[0] != self._measured_size[0] or font != self._font:
             GLib.idle_add(self._run_once, self.preview.lay_out_tables)
-        self._font, self._measured_width = font, width
+        if size[1] != self._measured_size[1] or font != self._font:
+            GLib.idle_add(self._run_once, self._make_room_below)
+        self._font, self._measured_size = font, size
+
+    def _make_room_below(self):
+        """Let the last line scroll up to the top of the window, but no further."""
+        self.set_bottom_margin(max(0, self.get_height() - self._row_height()))
 
     def _run_once(self, action):
         action()
@@ -151,9 +251,25 @@ def _rect(x, y, width, height):
 
 
 def _fill(snapshot, color, x, middle, size, radius):
-    square = _rect(x, middle - size / 2, size, size)
+    _rounded(snapshot, color, _rect(x, middle - size / 2, size, size), radius)
+
+
+def _rounded(snapshot, color, rect, radius):
     shape = Gsk.RoundedRect()
-    shape.init_from_rect(square, radius)
+    shape.init_from_rect(rect, radius)
     snapshot.push_rounded_clip(shape)
-    snapshot.append_color(color, square)
+    snapshot.append_color(color, rect)
     snapshot.pop()
+
+
+class Caret(Gtk.Widget):
+    """The caret in the bottom line. color must be set before it is shown."""
+
+    color = None
+
+    def __init__(self):
+        super().__init__(width_request=2, visible=False)
+
+    def do_snapshot(self, snapshot):
+        whole = _rect(0, 0, self.get_width(), self.get_height())
+        snapshot.append_color(self.color, whole)

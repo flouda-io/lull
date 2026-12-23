@@ -174,6 +174,10 @@ class VisualBlock:
         ]
         return "\n".join(parts)
 
+    def ranges(self):
+        """The offsets where the block starts and ends on each line."""
+        return [(start.get_offset(), end.get_offset()) for start, end in self._parts()]
+
     def _yank(self):
         self.register = [
             self._buffer.get_text(start, end, True) for start, end in self._parts()

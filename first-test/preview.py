@@ -214,6 +214,14 @@ class LivePreview:
                 self._raw_anchor or self._buffer.get_selection_bound(),
             )
         )
+        first, last = self._raw
+        if first < last and not self._raw_anchor:
+            end = max(
+                self._offset(self._buffer.get_insert()),
+                self._offset(self._buffer.get_selection_bound()),
+            )
+            if end == self._starts[last]:
+                self._raw = first, last - 1  # nothing on that line is selected
         self._place(
             self._raw_marks, self._starts[self._raw[0]], self._starts[self._raw[1]]
         )
@@ -363,7 +371,9 @@ class LivePreview:
             for guide in self._lines[line].guides
         )
         cursor = self._offset(self._buffer.get_insert())
-        current = line == bisect_right(self._starts, cursor) - 1
+        # Not while selecting: after V the cursor is really on the line below.
+        selecting = self._buffer.get_has_selection()
+        current = not selecting and line == bisect_right(self._starts, cursor) - 1
         columns, table_width, row_line = (), None, False
         if found.table:
             columns, table_width = self._tables.lines(self._lines, line)

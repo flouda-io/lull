@@ -29,6 +29,7 @@ class Search:
         self._idle = 0
 
         self.typing = False
+        self._view.set_searching(False)
         self._typed = ""
         self._typed_backward = False
         self._found = True
@@ -39,13 +40,15 @@ class Search:
 
     @property
     def status(self):
+        """What is being typed, and a remark about it."""
         line = ("?" if self._typed_backward else "/") + self._typed
-        return line if self._found else f"{line}   no match"
+        return line, "" if self._found else "no match"
 
     # --- typing a search
 
     def begin(self, backward):
         self.typing = True
+        self._view.set_searching(True)
         self._typed = ""
         self._typed_backward = backward
         self._found = True
@@ -112,12 +115,14 @@ class Search:
 
     def _cancel(self):
         self.typing = False
+        self._view.set_searching(False)
         self._unhighlight()
         self._restore()
         self._on_change()
 
     def _accept(self):
         self.typing = False
+        self._view.set_searching(False)
         typed = self._typed
         self._restore()  # so that vim remembers where the jump started
         if typed:
