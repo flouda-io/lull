@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Keeps the images of a note without a name when it gets one. Until then their paths
-start in the vault's root, and after that in the folder of the note."""
+"""Keeps the images of a note when it goes to another folder: in the Files tab, or when
+it gets a name. Until then its paths start in the vault's root."""
 
 import os
 import re
 import shutil
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import quote, unquote
 
 from lull.files import find_notes, read
@@ -14,6 +15,103 @@ from lull.markdown_spans import parse
 FOLDER = "attachments"  # where pasted images go
 _IMAGE = re.compile(r"!\[[^\]]*\]\((<[^>]*>|[^)\s]+)")
 _ON_THE_WEB = re.compile(r"[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+
+
+class Following(NamedTuple):
+    """What images need when notes are moved or copied in the Files tab."""
+
+    moves: list[tuple[Path, Path]]  # of images
+    # For each note, its new addresses by the old ones:
+    fixes: dict[Path, dict[str, str]]
+
+
+def follow(root, changes, open_texts):
+    """changes are those of file_changes.py, before they are applied. open_texts has the
+    texts of open notes by path, because they can have images that are not saved yet.
+
+    Pasted images move along with their note, unless another note shows them too. Any
+    other image stays, and the note needs its new address."""
+    moves, fixes = [], {}
+    taken = {target for _, target in (*changes.moves, *changes.copies)}
+    taken |= {target for target, _ in changes.new}
+    for old, new, copied_from in _journeys(changes):
+        texts = [_content(old).decode(errors="replace"), open_texts.get(old, "")]
+        found = {
+            address: path
+            for text in texts
+            for (_, _, path), address in _with_addresses(text, old.parent)
+        }
+        for address, path in found.items():
+            if _goes(path, changes.trash):
+                continue
+            after = _where(path, changes, copied_from)
+            if after == path:
+                after = dict(moves).get(path, path)  # it went along with another note
+            here = os.path.relpath(after, new.parent)
+            if here == os.path.relpath(path, old.parent):
+                continue
+            place = new.parent / FOLDER / path.name
+            if not copied_from and (path, place) in moves:
+                continue  # the same image, written in another way
+            stays = copied_from or after != path or not _was_pasted(path, old.parent)
+            if not stays and place not in taken and not os.path.lexists(place):
+                others = [text for note, text in open_texts.items() if note != old]
+                if not _shared({path}, root, others, but=old):
+                    moves.append((path, place))
+                    taken.add(place)
+                    continue
+            fixes.setdefault(new, {})[address] = quote(here)
+    return Following(moves, fixes)
+
+
+def correct(text, addresses):
+    """The text with new addresses for some of its images."""
+    for start, end, address in reversed(list(_images(text))):
+        if address in addresses:
+            text = text[:start] + addresses[address] + text[end:]
+    return text
+
+
+def _journeys(changes):
+    """Each note that gets another path: from where, to where, and for a copy also which
+    line of the list was copied, and to where."""
+    seen = set()
+    for origin, _ in changes.moves:
+        for note in _notes_in(origin):
+            if note not in seen and not _goes(note, changes.trash):
+                seen.add(note)
+                yield note, changes.relocate(note), None
+    for origin, target in changes.copies:
+        for note in _notes_in(origin):
+            new = target / note.relative_to(origin)
+            yield note, new, (origin, target)
+
+
+def _notes_in(origin):
+    """A link is left out: its file is somewhere else too, where the paths are right."""
+    if origin.is_symlink():
+        return []
+    notes = find_notes(origin) if origin.is_dir() else [origin]
+    return [note for note in notes if note.suffix == ".md" and not note.is_symlink()]
+
+
+def _goes(path, trash):
+    return any(gone == path or gone in path.parents for gone in trash)
+
+
+def _where(path, changes, copied_from):
+    """Where an image is after the changes, as seen from a note that went along."""
+    if copied_from:
+        origin, target = copied_from
+        if origin in path.parents:
+            return target / path.relative_to(origin)
+    return changes.relocate(path)
+
+
+def _with_addresses(text, folder):
+    images = list(_images(text))
+    addresses = {start: address for start, _, address in images}
+    return [(found, addresses[found[0]]) for found in _files(images, folder)]
 
 
 class ImageMoves:
@@ -90,11 +188,13 @@ def _was_pasted(path, root):
     return path.parent == Path(os.path.abspath(root), FOLDER)
 
 
-def _shared(paths, root, others):
+def _shared(paths, root, others, but=None):
     """Those whose name is in another note too."""
     shared = set()
     texts = [other.encode() for other in others]
     for place in [None, *find_notes(root)]:
+        if place and place == but:
+            continue
         for text in texts if place is None else [_content(place)]:
             for path in paths - shared:
                 names = path.name.encode(), quote(path.name).encode()

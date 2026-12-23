@@ -147,6 +147,19 @@ class Note:
         self.base = None
         self.saved(data)
 
+    def follow_file(self, correct, data):
+        """The file has this content now, because Lull corrected something in it. The
+        same is done to the text, which stays as unsaved as it was."""
+        text = correct(self.text)
+        unsaved = fingerprint(self.text.encode()) != self.on_disk
+        self.asides = [one._replace(text=correct(one.text)) for one in self.asides]
+        if unsaved:
+            self._change_to(text)
+            self.on_disk = self.seen = fingerprint(data)
+            self.set_apart()
+        else:
+            self.take(text, data)
+
     def put(self, text, base, asides, undoable=True):
         """Show an earlier version, or text from asides, without writing it. Undo goes
         back too, or else it starts anew here."""

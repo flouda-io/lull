@@ -301,6 +301,10 @@ class Session:
             self.let_go()
         return lost
 
+    def has_unsaved(self, path):
+        """Is there unsaved text of this note, from any session?"""
+        return (self._profile.note(path) / "unsaved.md").exists()
+
     def files_moved(self, changes):
         """Follow notes that got another name or place, before the window does. Returns
         what went wrong, or ""."""

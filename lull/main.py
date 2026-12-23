@@ -3,6 +3,7 @@
 
 import argparse
 import re
+from functools import partial
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -25,7 +26,7 @@ from lull.explorer import Explorer
 from lull.files import fingerprint, note_path, read, short, write
 from lull.history import History, Place
 from lull.history_tab import HistoryTab
-from lull.image_moves import ImageMoves
+from lull.image_moves import ImageMoves, correct
 from lull.image_paste import ImagePaste
 from lull.links import LinkSuggestions, linked_path
 from lull.note import Note
@@ -381,6 +382,32 @@ class Window(Adw.ApplicationWindow):
         self._show_path()
         self._session.touch()
         return problem
+
+    def correct_images(self, fixes):
+        """Notes went to another folder, and their images did not. fixes has the new
+        addresses of each note. Returns what went wrong, or ""."""
+        missed = []
+        for path, addresses in fixes.items():
+            note = self.find_note(path)
+            try:
+                data = read(path)
+                # Unsaved text in another session or window would not fit the file any
+                # more, and neither would text of a file that just changed.
+                unsaved = not note and self._session.has_unsaved(path)
+                changed = note and fingerprint(data) != note.on_disk
+                if data is None or unsaved or changed:
+                    missed.append(path.name)
+                    continue
+                new = correct(data.decode(), addresses).encode()
+                if new != data:
+                    self.keep_version(path, data, path.stat().st_mtime, original=True)
+                    write(path, new)
+                    self.keep_version(path, new)
+                if note:
+                    note.follow_file(partial(correct, addresses=addresses), new)
+            except (OSError, UnicodeDecodeError):
+                missed.append(path.name)
+        return f"image paths not corrected: {', '.join(missed)}" if missed else ""
 
     def files_added(self):
         """Lull made a new file, which may be in sight in the panel."""

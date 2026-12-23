@@ -47,7 +47,8 @@ ln -s "$PWD/bin/lull" ~/.local/bin/lull
 | `lull ideas.md` | that note, or a new one with that name, in the session of its folder |
 | `lull --profile work` | the same, but with sessions and unsaved text of its own |
 
-You can leave out `.md`. Your `.md` files only change with `:w`.
+You can leave out `.md`. Your `.md` files only change with `:w`, in the note or in the
+Files tab.
 
 ## Keys
 
@@ -242,6 +243,10 @@ The Files tab lists the folder, over the right side of the note. The list is tex
 edit it with the usual vim keys, then `:w` makes the folder look like it. Lull shows
 what will change and asks first, unless you only add new files.
 
+When a note goes to another folder, the images you pasted into it move along, unless
+another note shows them too. Lull corrects the paths of all others in the note, and lists
+that in the question.
+
 `Enter` on a note opens it and leaves you in the panel. `Ctrl+H` goes to the note, and
 the panel stays open until you close it with `\`. Drag its left edge to resize it, up to
 half of the window.
@@ -311,7 +316,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `table_layout.py` | lines up tables |
 | `table_widths.py` | how wide each column of a table gets |
 | `table_cells.py` | cells that have to be drawn, because a column before the last one wraps |
-| `image_moves.py` | takes images along when a note gets its name |
+| `image_moves.py` | takes images along when a note gets its name or moves |
 | `image_paste.py` | saves a pasted image, and writes its line |
 | `images.py` | finds and loads images, and makes room for them |
 | `text_layout.py` | what those three share |

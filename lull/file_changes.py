@@ -49,6 +49,12 @@ class Changes(NamedTuple):
         ]
         return lines
 
+    def along(self, moves):
+        """The same, with more files that move."""
+        everything = [*self.moves, *moves]
+        everything.sort(key=lambda move: _depth(move[0]), reverse=True)
+        return self._replace(moves=everything)
+
     def relocate(self, path):
         """Where a path is after these changes."""
         for origin, target in self.moves:

@@ -9,6 +9,7 @@ from gi.repository import Gdk, Gio, GLib
 
 from lull.file_changes import INDENT, Problem, apply, find_changes
 from lull.files import MOST_SEARCHED
+from lull.image_moves import follow
 from lull.line_origins import UNCLEAR, LineOrigins
 from lull.list_tab import ListTab
 from lull.session_files import StoredFiles
@@ -31,7 +32,8 @@ COMMANDS = (
 
 class Explorer(ListTab):
     """window has what the explorer needs from it: say, show_status, open_note,
-    note_path, open_notes, start_note, files_moved, close_panel, quit and quit_anyway."""
+    note_path, open_notes, start_note, files_moved, correct_images, close_panel, quit and
+    quit_anyway."""
 
     name = "Files"
 
@@ -378,16 +380,23 @@ class Explorer(ListTab):
         if changes.size == len(changes.new):
             self._apply(changes, close_after)  # nothing that is there already changes
             return
+        texts = {note.path: note.text for note in self._window.open_notes if note.path}
+        images = follow(self.root, changes, texts)
+        changes = changes.along(images.moves)
         lines = changes.describe(self.root)
+        lines += [
+            f"correct the image paths in  {path.relative_to(self.root)}"
+            for path in sorted(images.fixes)
+        ]
         if len(lines) > MOST_CHANGES:
             more = len(lines) - MOST_CHANGES
             lines = [*lines[:MOST_CHANGES], f"and {more} more"]
         self._question.set_label("\n".join(lines))
         self._question.set_visible(True)
-        apply_them = {"y": lambda: self._apply(changes, close_after)}
+        apply_them = {"y": lambda: self._apply(changes, close_after, images.fixes)}
         self._ask("apply these changes? y / n", apply_them)
 
-    def _apply(self, changes, close_after):
+    def _apply(self, changes, close_after, image_fixes=None):
         try:
             apply(self.root, changes, _trash)
         except OSError as error:
@@ -395,6 +404,7 @@ class Explorer(ListTab):
             return
         self._open = {changes.relocate(path) for path in self._open}
         problem = self._window.files_moved(changes)
+        problem = self._window.correct_images(image_fixes or {}) or problem
         self._load(changes.targets.get(self._row()))
         self._window.say(problem or "done")
         if close_after:

@@ -169,7 +169,7 @@ is for the edits in between.
 
 These wait until the feature they belong to works.
 
-- [ ] **Images in unnamed notes** go into `attachments/` in the vault's root. The first
+- [x] **Images in unnamed notes** go into `attachments/` in the vault's root. The first
   save moves them next to the note, and corrects their paths in it.
 - [ ] **Moving a note to another folder** must not break its images.
 

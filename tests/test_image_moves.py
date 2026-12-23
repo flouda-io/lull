@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lull.image_moves import ImageMoves
+from lull.file_changes import apply, find_changes
+from lull.image_moves import ImageMoves, correct, follow
 
 
 class Moves(unittest.TestCase):
@@ -21,7 +22,7 @@ class Moves(unittest.TestCase):
 
     def make(self, name, content="image"):
         path = self.root / name
-        path.parent.mkdir(exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
 
     def move(self, text, folder=None, others=()):
@@ -79,6 +80,92 @@ class Moves(unittest.TestCase):
         moves.undo()
         self.assertTrue(self.there("attachments/a.png"))
         self.assertFalse(self.there("work/attachments/a.png"))
+
+
+class Follow(unittest.TestCase):
+    """Moves and copies notes as the Files tab does."""
+
+    make = Moves.make
+    there = Moves.there
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.make("work/attachments/a.png")
+        self.make("images/b.png")
+        self.make("home/x.md", "")
+        self.make("work/plan.md", "![](attachments/a.png) ![](../images/b.png)")
+
+    def edit(self, *lines, open_texts=None):
+        """Each line is its text and origin. What is not in them must not be shown."""
+        paths = [origin and self.root / origin for _, origin in lines]
+        shown = {path: path.is_dir() for path in paths if path}
+        changes = find_changes(self.root, [text for text, _ in lines], paths, shown)
+        texts = {self.root / name: text for name, text in (open_texts or {}).items()}
+        images = follow(self.root, changes, texts)
+
+        def trash(path):
+            raise AssertionError(f"nothing goes to the trash, but {path} did")
+
+        apply(self.root, changes.along(images.moves), trash)
+        for path, addresses in images.fixes.items():
+            path.write_text(correct(path.read_text(), addresses))
+        return images
+
+    def text(self, name):
+        return (self.root / name).read_text()
+
+    HOME = ("home/", "home")
+    WORK = ("work/", "work")
+
+    def test_to_another_folder(self):
+        self.edit(self.HOME, self.WORK, ("plan.md", "work/plan.md"))
+        self.assertEqual(
+            self.text("plan.md"), "![](attachments/a.png) ![](images/b.png)"
+        )
+        self.assertTrue(self.there("attachments/a.png"))
+        self.assertFalse(self.there("work/attachments/a.png"))
+
+    def test_nothing_to_do_for_another_name(self):
+        images = self.edit(self.WORK, ("    new.md", "work/plan.md"))
+        self.assertEqual(images, ([], {}))
+
+    def test_a_whole_folder(self):
+        self.edit(self.HOME, ("    work/", "work"))
+        text = "![](attachments/a.png) ![](../../images/b.png)"
+        self.assertEqual(self.text("home/work/plan.md"), text)
+        self.assertTrue(self.there("home/work/attachments/a.png"))
+
+    def test_a_copy_leaves_the_image(self):
+        lines = (
+            self.WORK,
+            ("    plan.md", "work/plan.md"),
+            ("plan.md", "work/plan.md"),
+        )
+        self.edit(self.HOME, *lines)
+        text = "![](work/attachments/a.png) ![](images/b.png)"
+        self.assertEqual(self.text("plan.md"), text)
+        self.assertTrue(self.there("work/attachments/a.png"))
+
+    def test_one_that_another_note_shows_stays(self):
+        self.make("work/other.md", "![](attachments/a.png)")
+        self.edit(self.HOME, self.WORK, ("plan.md", "work/plan.md"))
+        text = "![](work/attachments/a.png) ![](images/b.png)"
+        self.assertEqual(self.text("plan.md"), text)
+
+    def test_move_and_copy_at_once(self):
+        lines = (("plan.md", "work/plan.md"), ("copy.md", "work/plan.md"))
+        self.edit(self.HOME, self.WORK, *lines)
+        text = "![](attachments/a.png) ![](images/b.png)"
+        self.assertEqual(self.text("plan.md"), text)
+        self.assertEqual(self.text("copy.md"), text)
+
+    def test_one_that_is_not_saved_yet(self):
+        self.make("work/attachments/new.png")
+        texts = {"work/plan.md": "![](attachments/new.png)"}
+        self.edit(self.HOME, self.WORK, ("plan.md", "work/plan.md"), open_texts=texts)
+        self.assertTrue(self.there("attachments/new.png"))
 
 
 if __name__ == "__main__":
