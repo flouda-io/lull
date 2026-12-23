@@ -28,6 +28,7 @@ class Search:
         # Every match, and the one we would jump to. The later tag wins.
         self._match = buffer.create_tag(None, **colors["match"])
         self._current = buffer.create_tag(None, **colors["current"])
+        view.search_tags = (self._match, self._current)
 
         self._memory = memory
         self._pattern = None  # the one that is highlighted here

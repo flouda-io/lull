@@ -44,6 +44,8 @@ class Decorations(NamedTuple):
     columns: tuple[float, ...] = ()  # where lines between table columns go
     table_width: float | None = None
     row_line: bool = False  # a line between this table row and the one above
+    cells: tuple = ()  # the Cells of a table row that is not shown as text
+    code: bool = False  # part of a code block, also if the line is empty
 
 
 class LivePreview:
@@ -72,10 +74,7 @@ class LivePreview:
                 }
                 for kind in CALLOUTS
             },
-            "code_block": {
-                "family": monospace,
-                "paragraph_background_rgba": faded(text, 0.06),
-            },
+            "code_block": {"family": monospace},  # the view draws its background
             "table": {"family": monospace},
             "table_head": {"weight": Pango.Weight.BOLD},
             # Before headings, so that bold text in one keeps the heading's color.
@@ -108,7 +107,7 @@ class LivePreview:
         }
 
         self._lists = ListLayout(view)
-        self._tables = TableLayout(view, monospace)
+        self._tables = TableLayout(view, monospace, styles)
 
         self._lines = []
         self._starts = [0]  # character offset where each line starts
@@ -141,8 +140,8 @@ class LivePreview:
         self._schedule()
 
     def set_mode(self, mode):
-        """live shows the source on the cursor's line, read-only never does, and
-        source shows nothing but plain text."""
+        """live shows the source on the cursor's line, and source shows nothing but
+        plain text. read-only never shows any, except in a table row that is drawn."""
         self.mode = mode
         # With letters of equal width, so that tables line up in the source.
         self._view.set_monospace(mode == "source")
@@ -384,9 +383,14 @@ class LivePreview:
 
     def _shown_raw(self, line):
         everything = self._revealed or not self.hide_marks
-        if everything or self.mode == "read-only":
-            return everything
-        return self._raw[0] <= line <= self._raw[1]
+        here = self._raw[0] <= line <= self._raw[1]
+        if everything:
+            return True
+        if self.mode == "read-only":
+            # A row that is drawn has no text for the cursor to be in.
+            table = self._lines[line].table
+            return here and bool(table) and self._tables.draws(self._lines, line)
+        return here
 
     def _apply(self, kind, line, span):
         if kind not in self._tags:
@@ -430,15 +434,27 @@ class LivePreview:
             self._starts[line - guide.lines_up] + guide.column
             for guide in self._lines[line].guides
         )
-        columns, table_width, row_line = (), None, False
+        columns, table_width, row_line, cells = (), None, False, ()
         if found.table:
             columns, table_width = self._tables.lines(self._lines, line)
             row_line = self._tables.has_line_above(self._lines, line)
+            if not raw and self._tables.draws(self._lines, line):
+                cells = self._tables.cells(self._lines, line)
         if raw:
             columns = ()  # the source has its own
         bars = found.bars[:DEEPEST_QUOTE]
+        code = any(span.kind == "code_block" for span in found.spans)
         return Decorations(
-            bars, sign, number, guides, current, columns, table_width, row_line
+            bars,
+            sign,
+            number,
+            guides,
+            current,
+            columns,
+            table_width,
+            row_line,
+            cells,
+            code,
         )
 
     def link_at_cursor(self):

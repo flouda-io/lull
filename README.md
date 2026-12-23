@@ -18,7 +18,7 @@ doesn't go in.
   suggests notes and headings while you type one.
 - **Search** in all notes of the vault, as you type.
 - **Lists, checkboxes, quotes and callouts** such as `[!NOTE]`.
-- **Tables** with lined-up columns, and **code blocks** with syntax highlighting.
+- **Tables** with lined-up columns that wrap, and **code blocks** with syntax highlighting.
 - **A side panel** with the open notes, and the files of the folder as text you can edit.
   It stays hidden until you ask for it.
 - **Plain files:** notes stay ordinary `.md` files. Lull follows changes that other programs
@@ -307,6 +307,8 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `treesitter.py` | talks to the tree-sitter library |
 | `list_layout.py` | lines up lists |
 | `table_layout.py` | lines up tables |
+| `table_widths.py` | how wide each column of a table gets |
+| `table_cells.py` | cells that have to be drawn, because a column before the last one wraps |
 | `text_layout.py` | what those two share |
 | `note_view.py` | draws bullets, checkboxes, rules and quote bars |
 | `zoom.py` | text sizes |

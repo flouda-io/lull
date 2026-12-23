@@ -20,6 +20,7 @@ class NoteView(GtkSource.View):
     """preview is set once the LivePreview exists, set_colors must come before it."""
 
     preview = None
+    search_tags = ()  # what colors matches in the text, the later ones on top
     colors = None
     _font = None  # what lists and tables were last measured with
     _measured_size = (0, 0)
@@ -254,15 +255,20 @@ class NoteView(GtkSource.View):
         found = self.preview.decorations(start.get_offset())
         text = self.colors["text"]
         width = self.get_width() - 2 * MARGIN
+        left = MARGIN + len(found.quotes) * QUOTE_INDENT
+        if found.code:
+            # GTK can do this too, but leaves out empty lines.
+            block = _rect(left, top, MARGIN + width - left, height)
+            snapshot.append_color(faded(text, 0.06), block)
         # Halfway into the space above, so the text sits in the middle.
         space = ROW_LINE if found.row_line else self.get_pixels_above_lines() / 2
         if found.current and self.is_focus() and not self.rows_past_end:
             self._draw_highlight(snapshot, top + space, height)
-        self._draw_highlights(snapshot, start, top, height, space)
+        if not found.cells:
+            self._draw_highlights(snapshot, start, top, height, space)
         for depth, color in enumerate(found.quotes):
             bar = _rect(MARGIN + depth * QUOTE_INDENT, top, BAR_WIDTH, height)
             snapshot.append_color(faded(self.colors[color], 0.6), bar)
-        left = MARGIN + len(found.quotes) * QUOTE_INDENT
         if found.row_line:
             room = min(found.table_width, MARGIN + width - left)
             snapshot.append_color(
@@ -271,6 +277,8 @@ class NoteView(GtkSource.View):
         for x in found.columns:
             line = _rect(round(left + x), top, 1, height)
             snapshot.append_color(faded(text, 0.2), line)
+        if found.cells:
+            self._draw_cells(snapshot, found.cells, start, left, top)
         for offset in found.guides:
             place = self._place(offset)
             guide = _rect(round(_sign_center(place)), top, 1, height)
@@ -285,6 +293,28 @@ class NoteView(GtkSource.View):
         if found.number:
             number, offset = found.number
             self._draw_number(snapshot, number, self._place(offset))
+
+    def _draw_cells(self, snapshot, cells, start, left, top):
+        """A table row that is not shown as text, with its highlights."""
+        line_start = start.get_offset()
+        marked = [
+            (color, first - line_start, last - line_start)
+            for name, color in self.highlight_colors.items()
+            for first, last in self._highlights.get(name, ())
+        ]
+        for tag in self.search_tags:
+            color = tag.get_property("background-rgba")
+            color = faded(color, min(color.alpha, 0.5))  # the text keeps its own
+            marked += [(color, *found) for found in _tagged(start, tag)]
+        for cell in cells:
+            for color, first, last in marked:
+                for x, y, width, height in cell.boxes(first, last):
+                    box = _rect(left + x, top + y, width, height)
+                    snapshot.append_color(color, box)
+            snapshot.save()
+            snapshot.translate(Graphene.Point().init(left + cell.x, top + cell.y))
+            snapshot.append_layout(cell.layout, self.colors["text"])
+            snapshot.restore()
 
     def _draw_number(self, snapshot, number, place):
         layout = self.create_pango_layout(number)
@@ -355,6 +385,21 @@ class NoteView(GtkSource.View):
 def _sign_center(place):
     """The same for every sign, so that mixed lists and their guides line up."""
     return place.x + place.height * 0.3
+
+
+def _tagged(start, tag):
+    """The columns between which a line has this tag."""
+    found, here = [], start.copy()
+    while here.get_line() == start.get_line():
+        there = here.copy()
+        there.forward_to_tag_toggle(tag)
+        if here.has_tag(tag):
+            first = here.get_offset() - start.get_offset()
+            found.append((first, there.get_offset() - start.get_offset()))
+        if there.equal(here):
+            break
+        here = there
+    return found
 
 
 def _stroke(snapshot, color, x, middle, size, points):

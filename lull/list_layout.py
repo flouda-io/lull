@@ -43,8 +43,8 @@ class ListLayout(TextLayout):
         spaces = text[start:end]
         if not spaces or spaces.strip(" "):
             return  # tabs follow the tab stops instead
-        extra = width - self._width(spaces)
-        self._space_out(offset + start, len(spaces), extra, at_line_start=start == 0)
+        now = self._width(spaces)
+        self._space_out(offset + start, spaces, width - now, start == 0, now)
 
     def _font_size(self):
         """In pixels."""

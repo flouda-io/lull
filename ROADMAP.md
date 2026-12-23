@@ -160,10 +160,10 @@ is for the edits in between.
 
 ### Rendering
 
-- [ ] Let any wide table column wrap, not only the last one. Two examples in
+- [x] Let any wide table column wrap, not only the last one. Two examples in
   `yam-resource-requirements.md`: one long cell makes a whole column wide in 9.1, and
   the Redis table in 5.2 doesn't line up at all.
-- [ ] Empty lines in a code block lose the block's background.
+- [x] Empty lines in a code block lose the block's background.
 
 ## Later
 
