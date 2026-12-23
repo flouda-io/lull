@@ -37,10 +37,18 @@ class Zoom:
     def factor(self):
         return 1 + self._steps / 10
 
-    def change(self, step):
-        steps = self._steps + step if step else 0
+    @property
+    def steps(self):
+        """How far it is from the normal size."""
+        return self._steps
+
+    @steps.setter
+    def steps(self, steps):
         self._steps = max(SMALLEST, min(steps, BIGGEST))
         self._apply()
+
+    def change(self, step):
+        self.steps = self._steps + step if step else 0
 
     def _apply(self):
         size = self._size * self.factor

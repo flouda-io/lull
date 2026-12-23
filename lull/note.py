@@ -6,6 +6,7 @@ import uuid
 
 from gi.repository import Adw, Gtk, GtkSource
 
+from lull.files import fingerprint
 from lull.note_view import MARGIN, NoteView
 from lull.preview import LivePreview
 from lull.suggestions import Suggestions
@@ -25,7 +26,9 @@ class Note:
     ):
         self.id = str(uuid.uuid4())  # also for a note without a name
         self.path = None
-        self.on_disk = None  # the file as we last read or wrote it
+        self.on_disk = None  # the fingerprint of the file as we last read or wrote it
+        self._on_modified = on_modified
+        self._restored = False  # was it filled with text that is not on disk?
 
         self.buffer = buffer = GtkSource.Buffer()
         buffer.set_highlight_syntax(False)
@@ -70,7 +73,8 @@ class Note:
 
     @property
     def modified(self):
-        return self.buffer.get_modified()
+        # Undoing everything in a restored note does not lead back to what is on disk.
+        return self._restored or self.buffer.get_modified()
 
     @property
     def blank(self):
@@ -95,12 +99,33 @@ class Note:
 
     def fill(self, text, data):
         """Show what was read from disk. This can't be undone."""
-        self.on_disk = data
+        self._set_text(text)
+        self.saved(data)
+
+    def fill_unsaved(self, text, on_disk):
+        """Show text from the last session. on_disk is the fingerprint of the file that
+        it was started from."""
+        self._set_text(text)
+        self.on_disk = on_disk
+        self._restored = True
+        self._on_modified(self)
+
+    def saved(self, data):
+        """The text is the same as the file now, which has this content."""
+        self.on_disk = fingerprint(data)
+        self._restored = False
+        self.buffer.set_modified(False)
+        self._on_modified(self)  # GTK did not know about restored text
+
+    def _set_text(self, text):
         self.buffer.begin_irreversible_action()
         self.buffer.set_text(text)
         self.buffer.end_irreversible_action()
-        self.buffer.set_modified(False)
         self.buffer.place_cursor(self.buffer.get_start_iter())
+
+    def set_mode(self, mode):
+        self.view.set_editable(mode != "read-only")
+        self.preview.set_mode(mode)
 
     def set_width(self, width):
         self._column.set_maximum_size(width)

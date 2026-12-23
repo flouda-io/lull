@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Names, reading and writing of notes."""
 
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -58,3 +59,8 @@ def find_notes(root):
         if seen > MOST_SEARCHED:
             break
     return found
+
+
+def fingerprint(data):
+    """Tells if a file still has the content it had. None is for no file."""
+    return None if data is None else hashlib.sha256(data).hexdigest()

@@ -11,6 +11,7 @@ from lull.file_changes import INDENT, Problem, apply, find_changes
 from lull.files import MOST_SEARCHED
 from lull.line_origins import UNCLEAR, LineOrigins
 from lull.list_tab import ListTab
+from lull.session_files import StoredFiles
 from lull.suggestions import Suggestion, best
 from lull.vim import Vim
 
@@ -38,6 +39,7 @@ class Explorer(ListTab):
         super().__init__(window, looks)
         self.root = root
         self._loaded = False
+        self._left = None  # how the last session left it, until it is loaded
         self._shown = {}  # every path in the list as read from disk: is it a folder?
         self._open = set()  # folders whose contents are in the list
         self._last = ""  # the key before this one
@@ -95,9 +97,26 @@ class Explorer(ListTab):
         except Problem:
             return True
 
+    @property
+    def left(self):
+        """What the session keeps of it, or None if it was never open."""
+        if not self._loaded:
+            return self._left
+        # Some folders may be gone from the disk.
+        folders = sorted(path for path in self._open if path in self._shown)
+        return StoredFiles(folders, self._cursor_path())
+
+    @left.setter
+    def left(self, left):
+        """Before it is shown."""
+        self._left = left
+
     def show(self):
         """Open where it was left, or at the open note the first time."""
-        if not self._loaded:
+        if self._left and not self._loaded:
+            self._open = set(self._left.folders)
+            self._load(self._left.place)
+        elif not self._loaded:
             note = self._window.note_path
             if note and self.root in note.parents:
                 self._open |= {path for path in note.parents if path != self.root}

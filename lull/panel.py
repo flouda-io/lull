@@ -73,6 +73,12 @@ class Panel:
         place = self._tabs.index(self.tab) + by
         self.show(self._tabs[place % len(self._tabs)])
 
+    def choose(self, name):
+        """The tab with this name is the one that show() opens."""
+        for tab in self._tabs:
+            if tab.name == name:
+                self._bring_up(tab)
+
     @property
     def visible(self):
         return self.widget.get_visible()
@@ -96,12 +102,22 @@ class Panel:
 
     # --- the width
 
+    @property
+    def width(self):
+        """What it was given, even while the window is too small for it."""
+        return self._width
+
+    @width.setter
+    def width(self, width):
+        self._width = max(SMALLEST_WIDTH, width)
+        self.fit()
+
     def fit(self):
         """Take up to half of the window. In a wider one, the panel gets back the width
         it was given."""
         half = self.widget.get_parent().get_width() // 2
-        if half:
-            self.widget.set_size_request(min(self._width, half), -1)
+        width = min(self._width, half) if half else self._width  # or no size yet
+        self.widget.set_size_request(width, -1)
 
     def _on_drag_begin(self, drag, _x, _y):
         self._grabbed_at = self.widget.get_width() - self._width_at_mouse(drag)
@@ -109,8 +125,7 @@ class Panel:
     def _on_drag(self, drag, _x, _y):
         width = round(self._width_at_mouse(drag) + self._grabbed_at)
         half = self.widget.get_parent().get_width() // 2
-        self._width = max(SMALLEST_WIDTH, min(width, half))
-        self.fit()
+        self.width = min(width, half)
 
     def _width_at_mouse(self, drag):
         """From the mouse to the right side. Measured in the parent, because the edge

@@ -20,13 +20,15 @@ from lull.colors import read_looks
 from lull.commands import note_commands
 from lull.completions import complete
 from lull.explorer import Explorer
-from lull.files import note_path, read, write
+from lull.files import fingerprint, note_path, read, write
 from lull.history import History, Place
 from lull.links import LinkSuggestions, linked_path
 from lull.note import Note
 from lull.note_view import MARGIN
 from lull.open_notes import OpenNotes
 from lull.panel import Panel
+from lull.session import Session
+from lull.session_files import StoredPanel
 from lull.suggestions import SuggestionList
 from lull.vim_memory import VimMemory
 from lull.zoom import KEYS as ZOOM_KEYS
@@ -69,6 +71,7 @@ class Window(Adw.ApplicationWindow):
         self.note = None  # the one in sight
         self.open_notes = []  # the one used last comes first
         self._history = History()
+        self._session = Session(self)
         self._message = ""
         self._leaving = False  # is it decided that the window closes?
         self.line_length = LINE_LENGTH
@@ -101,6 +104,9 @@ class Window(Adw.ApplicationWindow):
         self._panel.add(self._files)
         self._panel.add(self._open_tab)
         note_area.add_overlay(self._panel.widget)
+        # Opening and closing folders changes the text of the list.
+        listed = self._files.view.get_buffer()
+        listed.connect("changed", lambda _: self._session.touch())
         self._vim_options = {
             "commands": note_commands(self),
             "on_status": self.show_status,
@@ -114,9 +120,14 @@ class Window(Adw.ApplicationWindow):
             "memory": VimMemory(),
         }
 
-        self._show(self._new_note())
+        news = self._session.restore()
+        self._show(self.open_notes[0] if self.open_notes else self.new_note())
         if path:
             self.open_note(path, start=True)
+        if self._session.panel:
+            self._restore_panel(self._session.panel)
+        if news:
+            self.say(news)
         self.connect("notify::focus-widget", self._on_focus)
         self.connect("realize", self._on_realize)
 
@@ -185,6 +196,27 @@ class Window(Adw.ApplicationWindow):
         letters = self.line_length * LETTER_WIDTH * self._zoom.factor
         for note in self.open_notes:
             note.set_width(round(letters) + 2 * MARGIN)
+        self._session.touch()
+
+    @property
+    def settings(self):
+        """What the session keeps besides the notes."""
+        return {
+            "line_length": self.line_length,
+            "hide_marks": self._hide_marks,
+            "text_size": self._zoom.steps,
+            "panel_text_size": self._panel.zoom.steps,
+            "panel_width": self._panel.width,
+        }
+
+    def use_settings(self, settings):
+        """Before any note is open. One that is missing stays as it is."""
+        now = {**self.settings, **settings}
+        self.line_length = now["line_length"]
+        self._hide_marks = bool(now["hide_marks"])
+        self._zoom.steps = now["text_size"]
+        self._panel.zoom.steps = now["panel_text_size"]
+        self._panel.width = now["panel_width"]
 
     # --- the bottom line
 
@@ -215,6 +247,7 @@ class Window(Adw.ApplicationWindow):
         if note is self.note:
             self._bottom_line.show_unsaved(note.modified)
         self._panel.tab.view.queue_draw()  # it has dots too
+        self._session.touch()
 
     # --- the panel
 
@@ -237,10 +270,25 @@ class Window(Adw.ApplicationWindow):
         self.note.view.queue_draw()  # only the active side shows its current line
         self._panel.tab.view.queue_draw()
         self.show_status()
+        self._session.touch()  # the panel may have opened or closed
 
     def close_panel(self):
         self.note.view.grab_focus()
         self._panel.hide()
+
+    @property
+    def panel_state(self):
+        """What the session keeps of it."""
+        panel = self._panel
+        return StoredPanel(panel.visible, panel.tab.name, self._files.left)
+
+    def _restore_panel(self, state):
+        """The keyboard starts in the note, also if it was in the panel."""
+        self._files.left = state.files
+        self._panel.choose(state.tab)
+        if state.visible:
+            self._panel.show()
+            self.note.view.grab_focus()
 
     def files_moved(self, relocate):
         """Keep up with notes that got another name or place."""
@@ -249,6 +297,7 @@ class Window(Adw.ApplicationWindow):
             if note.path:
                 note.path = relocate(note.path)
         self._show_path()
+        self._session.touch()
 
     # --- the open notes
 
@@ -256,7 +305,7 @@ class Window(Adw.ApplicationWindow):
     def note_path(self):
         return self.note.path
 
-    def _new_note(self):
+    def new_note(self):
         note = Note(
             self._looks,
             self._on_modified,
@@ -266,6 +315,7 @@ class Window(Adw.ApplicationWindow):
             self._vim_options,
         )
         self._zoom.add(note.view)
+        note.buffer.connect("changed", lambda _: self._session.touch())
         if not self._hide_marks:
             note.preview.set_hide_marks(False)
         self.open_notes.append(note)
@@ -300,6 +350,7 @@ class Window(Adw.ApplicationWindow):
         self._bottom_line.show_mode(note.preview.mode)
         self._panel.refresh()
         self.show_status()
+        self._session.touch()
 
     def go_to_note(self, note):
         """The same, and Ctrl+O comes back."""
@@ -327,7 +378,7 @@ class Window(Adw.ApplicationWindow):
             found = self._read(path)
             if not found:
                 return False
-            note = self._new_note()
+            note = self.new_note()
             note.path = path
             note.fill(*found)
         self.go_to_note(note)
@@ -352,7 +403,7 @@ class Window(Adw.ApplicationWindow):
         if name:
             self.edit(name)
         elif not self.note.blank:
-            self.go_to_note(self._new_note())
+            self.go_to_note(self.new_note())
         self.note.view.grab_focus()  # to write there, also when this is from the panel
 
     def edit(self, name="", force=False):
@@ -378,7 +429,7 @@ class Window(Adw.ApplicationWindow):
             return
         if note is self.note:
             others = [one for one in self.open_notes if one is not note]
-            self.go_to_note(others[0] if others else self._new_note())
+            self.go_to_note(others[0] if others else self.new_note())
         if note in self.open_notes:
             self._forget(note)
         self._panel.refresh()
@@ -387,6 +438,7 @@ class Window(Adw.ApplicationWindow):
         self.open_notes.remove(note)
         self._stack.remove(note.widget)
         self._history.forget(note)
+        self._session.touch()
 
     # --- links
 
@@ -447,7 +499,7 @@ class Window(Adw.ApplicationWindow):
             found = self._read(place.path)
             if not found:
                 return True
-            note = self._new_note()
+            note = self.new_note()
             note.path = place.path
             note.fill(*found)
         way_back.append(here)
@@ -462,14 +514,15 @@ class Window(Adw.ApplicationWindow):
         return self.note.view
 
     def set_mode(self, mode):
-        self.note.view.set_editable(mode != "read-only")
-        self.note.preview.set_mode(mode)
+        self.note.set_mode(mode)
         self._bottom_line.show_mode(mode)
+        self._session.touch()
 
     def set_hide_marks(self, hide):
         self._hide_marks = hide
         for note in self.open_notes:
             note.preview.set_hide_marks(hide)
+        self._session.touch()
 
     def _next_mode(self):
         """A click on the viewing mode. The keyboard stays where it is."""
@@ -496,7 +549,7 @@ class Window(Adw.ApplicationWindow):
         known = note.on_disk if path == note.path else None
         try:
             there = read(path)
-            if not force and there is not None and there != known:
+            if not force and there is not None and fingerprint(there) != known:
                 why = "already exists" if known is None else "changed on disk"
                 self.say(f"not saved: {path.name} {why} (:w! overwrites it)")
                 return False
@@ -510,18 +563,20 @@ class Window(Adw.ApplicationWindow):
             self.say(f"copy saved: {path.name}")
             return True
         named = note.path is None
-        note.path, note.on_disk = path, data
+        note.path = path
         if named:
             self._history.rename(note)
-        note.buffer.set_modified(False)
+        note.saved(data)
         self._show_path()
         self._panel.refresh()
         self.say(f"saved: {path.name}" if name else "saved")
         return True
 
     def save_all(self):
-        """:wa. Stops at a note that can't be saved, and shows it."""
-        unsaved = [note for note in self.open_notes if note.modified]
+        """:wa. Stops at a note that can't be saved, and shows it. Notes without a name
+        are left to the session, if there is one."""
+        kept = self._session.active
+        unsaved = [n for n in self.open_notes if n.modified and (n.path or not kept)]
         for note in unsaved:
             if not self.save_note(note=note):
                 why = self._message
@@ -532,13 +587,13 @@ class Window(Adw.ApplicationWindow):
         return True
 
     def quit(self, drop_this=False):
-        """:q, or :q! to drop the changes in this note. Other notes keep theirs."""
-        dropped = [self.note] if drop_this else []
-        if not self._has_unsaved(dropped):
+        """:q, or :q! to drop the changes in this note. The session keeps the others."""
+        if self._may_close([self.note] if drop_this else []):
             self._leave()
 
     def quit_anyway(self):
         """:qa! drops all changes."""
+        self._session.finish(dropped=self.open_notes)
         self._leave()
 
     def _leave(self):
@@ -547,10 +602,17 @@ class Window(Adw.ApplicationWindow):
         GLib.idle_add(self.close)
 
     def _on_close(self, _window):
-        return not self._leaving and self._has_unsaved()
+        return not self._leaving and not self._may_close()
 
-    def _has_unsaved(self, dropped=()):
-        """If there are changes that would get lost, show them and say so."""
+    def _may_close(self, dropped=()):
+        """If there are changes that would get lost, show them and say so. Normally the
+        session keeps them all, except changes to the file list."""
+        if self._files.has_changes:
+            self._panel.show(self._files)
+            self.say("unsaved changes here: :w to apply them, :qa! to drop them")
+            return False
+        if self._session.finish(dropped):
+            return True
         notes = [n for n in self.open_notes if n.modified and n not in dropped]
         if notes:
             if self.note not in notes:
@@ -562,12 +624,7 @@ class Window(Adw.ApplicationWindow):
                 self.say(f"{count}: :wa to save them, :qa! to drop them")
             else:
                 self.say(f"unsaved changes: {save}, :q! to drop them")
-            return True
-        if self._files.has_changes:
-            self._panel.show(self._files)
-            self.say("unsaved changes here: :w to apply them, :qa! to drop them")
-            return True
-        return False
+        return not notes
 
 
 def main():
@@ -576,7 +633,7 @@ def main():
         "path",
         nargs="?",
         default=".",
-        help="a note, or a folder to start a new note in (default: this folder)",
+        help="a note, or a folder to go on in (default: this folder)",
     )
     path = note_path(Path.cwd(), parser.parse_args().path)
     folder, note = (path, None) if path.is_dir() else (path.parent, path)

@@ -148,7 +148,8 @@ class LivePreview:
         self._view.set_monospace(mode == "source")
         self._show_everything_again()
         self._schedule()  # the cursor may be in hidden text now
-        self._view.scroll_mark_onscreen(self._buffer.get_insert())
+        insert = self._buffer.get_insert()
+        self._view.when_sized(lambda: self._view.scroll_mark_onscreen(insert))
         self._view.queue_draw()
 
     def set_hide_marks(self, hide):

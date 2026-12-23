@@ -76,17 +76,18 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 
 ## 3. Sessions
 
-- [ ] Bring back the open notes, where the cursor was, unnamed notes and unsaved text.
-- [ ] Every unnamed note gets a UUID, and the session keeps it under that until it is
+- [x] Bring back the open notes, where the cursor was, unnamed notes and unsaved text.
+- [x] Every unnamed note gets a UUID, and the session keeps it under that until it is
   saved or closed. From step 2 on, `Ctrl+O` can go back to one by its UUID.
-- [ ] Bring back the settings: `:width`, text sizes and the panel's width.
-- [ ] Every directory can be a vault, with its own session, stored in its own place.
+- [x] Bring back the settings: `:width`, text sizes and the panel's width.
+- [x] Bring back the panel: open or closed, its tab, the open folders and the cursor.
+- [x] Every directory can be a vault, with its own session, stored in its own place.
   `lull folder` continues its session, or starts one with a new note. `lull note.md` opens
   the note in the session of the directory it is in.
 - [ ] `:vault path` switches to another vault and its session in the same window. The
   old session is stored first, unsaved text included, so there is nothing to ask. The
   `:` line suggests vaults that were open before.
-- [ ] Remember what each file looked like on disk, so that restoring unsaved text
+- [x] Remember what each file looked like on disk, so that restoring unsaved text
   never hides a newer version.
 - [ ] Notice when an open note changes on disk, not only when saving.
 

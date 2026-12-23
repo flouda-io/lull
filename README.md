@@ -6,8 +6,7 @@ The name is the test: if something doesn't belong in an app called Lull, it
 doesn't go in.
 
 > [!NOTE]
-> Lull is young. It has no way to search a folder yet, and forgets which notes
-> were open when you close it.
+> Lull is young. It has no way to search a folder yet.
 
 ## What works
 
@@ -18,7 +17,8 @@ doesn't go in.
 - **Links:** follow them to headings, other notes and the web, and come back.
 - **Tables** with lined-up columns, and **code blocks** with syntax highlighting.
 - **Plain files:** notes stay ordinary `.md` files. Lull won't silently overwrite
-  a note that changed on disk, or close with unsaved changes.
+  a note that changed on disk.
+- **Sessions:** close Lull whenever you like. Open notes and unsaved text come back.
 
 ## Running it
 
@@ -36,11 +36,11 @@ ln -s "$PWD/bin/lull" ~/.local/bin/lull
 
 | Command | What it opens |
 | --- | --- |
-| `lull` | a new note in the current folder |
-| `lull ~/notes` | a new note in that folder |
-| `lull ideas.md` | that note, or a new one with that name |
+| `lull` | the current folder, as you left it |
+| `lull ~/notes` | that folder, as you left it. The first time, a new note |
+| `lull ideas.md` | that note, or a new one with that name, in the session of its folder |
 
-You can leave out `.md`. There is no autosave, so remember `:w`.
+You can leave out `.md`. Your `.md` files only change with `:w`.
 
 ## Keys
 
@@ -67,7 +67,7 @@ The usual vim keys work. These are worth knowing:
 | Command | What it does |
 | --- | --- |
 | `:w` `:q` `:wq` | save this note, quit Lull, or both |
-| `:wa` `:wqa` | the same for all open notes |
+| `:wa` `:wqa` | the same for all open notes that have a name |
 | `:bd` `:bd!` | close this note, or close it and drop its unsaved changes |
 | `:w name` | name a new note, or save a copy of this one |
 | `:w!` | save even if the file changed on disk or already exists |
@@ -76,14 +76,14 @@ The usual vim keys work. These are worth knowing:
 | `:e` | read this note from disk again |
 | `:e!` | the same, and drop unsaved changes |
 | `:q!` | quit and drop the unsaved changes in this note |
-| `:qa!` | quit and drop all unsaved changes |
+| `:qa!` | quit and drop all unsaved changes, and all notes without a name |
 | `:read-only` | never show the source, and refuse edits |
 | `:source` | show nothing but the plain markdown text |
 | `:live` | how a note starts: source on the cursor's line only |
 | `:dim` | show all markdown syntax |
 | `:hide` | hide it again |
 | `:retab` | turn the tabs in a note into 4 spaces each |
-| `:width 100` | make lines about 100 characters long, until you close Lull. Normal is 120 |
+| `:width 100` | make lines about 100 characters long. Normal is 120 |
 
 The bottom line shows vim's mode, the note's path and the viewing mode. A dot after the
 path means unsaved changes. Click the viewing mode to go to the next one.
@@ -110,13 +110,29 @@ Search patterns are Python regular expressions, and case-sensitive. Start one wi
 
 Every note you open stays open, with its own undo history, cursor and viewing mode, and
 with its unsaved changes. A note without a name stays too, as soon as there is text in
-it. Lull does not close while a note has unsaved changes.
+it.
 
 `Ctrl+\` lists the open notes in the panel, the one used last on top. `Enter` goes to one
 and leaves you in the panel, and `dd` closes it. To close several, select them with `V`
 and press `d`. A note without a name is listed by its first line.
 
 The panel shows its tabs at the top. `Tab` and `Shift+Tab` go through them.
+
+## Sessions
+
+Every folder you open Lull in has its own session: its open notes with their cursors and
+viewing modes, unsaved text, notes without a name, `:width`, `:dim` and text sizes. The panel
+comes back too: open or closed, its width and tab, the open folders and the cursor in the
+Files tab. Lull stores all this a second after you stop typing, and when you close it. Undo
+history is not kept.
+
+If a file changed meanwhile, you get the new version. If you had unsaved text in it, you
+keep that and Lull says so: `:w!` overwrites the file, `:e!` takes its version.
+
+A second window on the same folder starts empty. It keeps nothing, so it asks about
+unsaved changes before it closes.
+
+Sessions are in `~/.local/state/lull`. Each unsaved text is a plain file there.
 
 ## The files
 
@@ -175,6 +191,8 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | --- | --- |
 | `main.py` | the command line, the window, which notes are open |
 | `note.py` | an open note: its text, view and vim |
+| `session.py` | brings a folder's session back, and says when to store it |
+| `session_files.py` | how sessions look on disk |
 | `history.py` | the places `Ctrl+O` goes back to |
 | `commands.py` | what the `:` commands do |
 | `bottom_line.py` | mode, path and viewing mode below the note |
@@ -207,10 +225,10 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `line_origins.py` | remembers which file each of its lines stands for |
 | `file_changes.py` | turns the edited list into changes on disk |
 
-The part that moves files has tests, which only touch a temporary folder:
+The parts that move files and keep sessions have tests, which only touch a temporary folder:
 
 ```bash
-python -m unittest tests/test_file_changes.py
+python -m unittest tests/test_file_changes.py tests/test_session_files.py
 ```
 
 ## Not planned
