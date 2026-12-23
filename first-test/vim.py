@@ -335,11 +335,15 @@ class Vim:
 
     def _operate(self, operator, found):
         """Use an operator from normal mode, by selecting the text first."""
+        cursor = self._cursor_offset()
+        scroll = self._view.get_vadjustment()
+        scrolled = scroll.get_value()
         buffer = self._view.get_buffer()
+        if found.start == found.end and operator != "c":
+            return
         buffer.place_cursor(buffer.get_iter_at_offset(found.start))
         if found.start == found.end:
-            if operator == "c":
-                self._type("i")
+            self._type("i")
             return
         self._type("V" if found.linewise else "v")
         self._go_to(found.end - 1)
@@ -349,6 +353,10 @@ class Vim:
         self._flash_yank(operator)
         self._choose_register(operator[0])
         self._type(IN_VISUAL.get(operator, operator))
+        if operator == "y":
+            # Vim would go to the start of the text. Staying put is calmer.
+            buffer.place_cursor(buffer.get_iter_at_offset(cursor))
+            scroll.set_value(scrolled)
 
     def _match(self):
         """% between brackets or quotes. 50% is left to the built-in vim."""
