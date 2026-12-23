@@ -8,13 +8,13 @@ from pathlib import Path
 from gi.repository import Gdk, Gio, GLib
 
 from lull.file_changes import INDENT, Problem, apply, find_changes
+from lull.files import MOST_SEARCHED
 from lull.line_origins import UNCLEAR, LineOrigins
 from lull.list_tab import ListTab
 from lull.suggestions import Suggestion, best
 from lull.vim import Vim
 
 MOST_CHANGES = 12  # to list before applying them
-MOST_SEARCHED = 20000  # files, to stay quick when the folder is huge
 COMMANDS = (
     Suggestion("w", "w", "apply the changes"),
     Suggestion("wq", "wq", "apply them and close"),

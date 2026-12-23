@@ -11,7 +11,8 @@ from typing import NamedTuple
 
 from gi.repository import Gdk, GLib, Graphene, Gtk, Pango
 
-MOST = 8  # more than this is not calm, and typing on narrows it down
+ROWS = 8  # more than this in sight is not calm, the rest is there by scrolling
+TOUCHPAD_ROW = 30  # pixels of scrolling that move the list by one row
 GAP = 4  # between the text and the list
 TEXT_INDENT = 15  # from the list's edge to its text, see .suggestions in main.py
 NEXT = (Gdk.KEY_Tab, Gdk.KEY_Down, Gdk.KEY_KP_Down)
@@ -23,6 +24,7 @@ class Suggestion(NamedTuple):
     text: str  # what gets typed
     detail: str = ""  # a few words about it
     goes_on: bool = False  # is there more to type after it?
+    names: tuple[str, ...] = ()  # what else it can be found by
 
 
 class SuggestionList:
@@ -30,14 +32,16 @@ class SuggestionList:
 
     def __init__(self, overlay, at_bottom=False):
         self._options = []
-        self._chosen = 0
+        self._chosen = None  # its number in options
+        self._top = 0  # the number of the first one in sight
+        self._scrolled = 0  # by the mouse, less than a row
+        self._place = None  # what place() was called with
         self._overlay = overlay
         self._box = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
             halign=Gtk.Align.START,
             valign=Gtk.Align.END if at_bottom else Gtk.Align.START,
             visible=False,
-            can_target=False,
         )
         self._box.add_css_class("suggestions")
         if at_bottom:
@@ -46,7 +50,7 @@ class SuggestionList:
         else:
             self._box.add_css_class("note")  # the same text size
         self._rows = []
-        for _ in range(MOST):
+        for _ in range(ROWS):
             row = Gtk.Box(spacing=24)
             label = Gtk.Label(
                 xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=48
@@ -57,26 +61,28 @@ class SuggestionList:
             row.append(detail)
             self._rows.append((row, label, detail))
             self._box.append(row)
+        wheel = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+        wheel.connect("scroll", self._on_scroll)
+        self._box.add_controller(wheel)
         overlay.add_overlay(self._box)
 
     @property
     def chosen(self):
-        """The chosen suggestion, or None while the list is hidden."""
-        return self._options[self._chosen] if self._options else None
+        """The chosen suggestion, or None if there is none yet or the list is hidden."""
+        return None if self._chosen is None else self._options[self._chosen]
 
-    def show(self, options):
-        """Show these, or nothing if there are none."""
-        same = options == self._options
-        self._options = options
-        for i, (row, label, detail) in enumerate(self._rows):
-            row.set_visible(i < len(options))
-            if i < len(options):
-                label.set_label(options[i].label)
-                detail.set_label(options[i].detail)
-                detail.set_visible(bool(options[i].detail))
+    def show(self, options, choose=True):
+        """Show these, or nothing if there are none. choose the first one, or leave that
+        to the keys."""
+        if options != self._options:
+            self._options = options
+            self._chosen = 0 if options and choose else None
+            self._top = 0
+            self._place = None
+            self._box.set_size_request(-1, -1)
         self._box.set_visible(bool(options))
         if options:
-            self._choose(self._chosen if same else 0)
+            self._draw()
 
     def hide(self):
         self.show([])
@@ -86,24 +92,59 @@ class SuggestionList:
         if not self._options:
             return False
         if keyval in PREVIOUS or (keyval == Gdk.KEY_Tab and shift):
-            self._choose(self._chosen - 1)
+            self._choose(-1 if self._chosen is None else self._chosen - 1)
         elif keyval in NEXT:
-            self._choose(self._chosen + 1)
+            self._choose(0 if self._chosen is None else self._chosen + 1)
         else:
             return False
         return True
 
     def _choose(self, index):
         self._chosen = index % len(self._options)
-        for i, (row, _, _) in enumerate(self._rows):
+        # Scroll only as far as it takes to see it.
+        self._top = max(self._chosen - ROWS + 1, min(self._top, self._chosen))
+        self._draw()
+
+    def _on_scroll(self, controller, _dx, dy):
+        """The mouse wheel. The chosen one stays in sight."""
+        if controller.get_unit() == Gdk.ScrollUnit.SURFACE:
+            dy /= TOUCHPAD_ROW
+        self._scrolled += dy
+        rows = int(self._scrolled)  # a touchpad sends parts of a row
+        self._scrolled -= rows
+        if rows and self._options:
+            last = max(0, len(self._options) - ROWS)
+            self._top = max(0, min(self._top + rows, last))
+            if self._chosen is not None:
+                lowest = self._top + ROWS - 1
+                self._chosen = max(self._top, min(self._chosen, lowest))
+            self._draw()
+        return True
+
+    def _draw(self):
+        """Fill the rows with the part of the list that is in sight."""
+        for i, (row, label, detail) in enumerate(self._rows, self._top):
+            row.set_visible(i < len(self._options))
+            if i < len(self._options):
+                label.set_label(self._options[i].label)
+                detail.set_label(self._options[i].detail)
+                detail.set_visible(bool(self._options[i].detail))
             if i == self._chosen:
                 row.add_css_class("chosen")
             else:
                 row.remove_css_class("chosen")
+        # Scrolling can make it wider for a long name, but never narrower again, or it
+        # would keep changing.
+        _, size = self._box.get_preferred_size()
+        width = size.width - self._box.get_margin_start()
+        self._box.set_size_request(min(width, self._overlay.get_width()), -1)
+        if self._place:
+            self.place(*self._place)
 
     def place(self, x, top, bottom):
         """Go below a piece of text, or above it if there is no room. Returns False
         if that text is out of sight."""
+        self._place = x, top, bottom
         room = self._overlay.get_height()
         if not 0 <= top < room:
             return False
@@ -123,7 +164,8 @@ class Source(NamedTuple):
     before: re.Pattern  # has to match just before the cursor, with a group "typed"
     after: re.Pattern  # what to replace after the cursor, if it is there
     closing: str  # goes after the suggestion
-    find: Callable[[], list[Suggestion]]
+    find: Callable[[re.Match], list[Suggestion]]  # gets the match of before
+    goes_on: str = ""  # typing this takes the suggestion too, and goes on after it
 
 
 class _Open(NamedTuple):
@@ -131,6 +173,7 @@ class _Open(NamedTuple):
     end: int
     closing: str
     options: list[Suggestion]
+    goes_on: str
 
 
 class Suggestions:
@@ -164,6 +207,12 @@ class Suggestions:
             return True
         if keyval == Gdk.KEY_Escape:
             self._close()
+            return False
+        code = Gdk.keyval_to_unicode(keyval)
+        typed = self._open.start < self._cursor().get_offset()
+        if typed and code and chr(code) == self._open.goes_on:
+            self._accept(chr(code))
+            return True
         return False
 
     def close(self):
@@ -216,7 +265,7 @@ class Suggestions:
         self._move()
 
     def _find(self):
-        cursor = self._buffer.get_iter_at_mark(self._buffer.get_insert())
+        cursor = self._cursor()
         start, end = cursor.copy(), cursor.copy()
         start.set_line_offset(0)
         if not end.ends_line():
@@ -230,12 +279,17 @@ class Suggestions:
             typed = place["typed"]
             rest = source.after.match(after)
             rest = rest[0] if rest else ""
-            options = best(source.find(), typed)
+            options = best(source.find(place), typed)
             finished = rest == source.closing and [typed] == [o.text for o in options]
             if options and not finished:
                 offset = cursor.get_offset()
+                more = after[len(rest) :].startswith("#")  # a heading stays there
                 return _Open(
-                    offset - len(typed), offset + len(rest), source.closing, options
+                    offset - len(typed),
+                    offset + len(rest),
+                    "" if more else source.closing,
+                    options,
+                    "" if more else source.goes_on,
                 )
         return None
 
@@ -250,15 +304,21 @@ class Suggestions:
         if not self._list.place(point.x, point.y, point.y + place.height):
             self._close()  # scrolled out of sight
 
-    def _accept(self):
-        start, end, closing, _ = self._open
-        text = self._list.chosen.text + closing
+    def _cursor(self):
+        return self._buffer.get_iter_at_mark(self._buffer.get_insert())
+
+    def _accept(self, more=""):
+        """more goes after the suggestion, and the cursor stays before what closes it."""
+        start, end, closing, *_ = self._open
+        text = self._list.chosen.text + more + closing
+        cursor = start + len(text) - (len(closing) if more else 0)
         self._close()
         self._buffer.begin_user_action()
         self._buffer.delete(*map(self._buffer.get_iter_at_offset, (start, end)))
         self._buffer.insert(self._buffer.get_iter_at_offset(start), text)
         self._buffer.end_user_action()
-        self._buffer.place_cursor(self._buffer.get_iter_at_offset(start + len(text)))
+        self._buffer.place_cursor(self._buffer.get_iter_at_offset(cursor))
+        self._typed = bool(more)  # it is complete, so nothing more to suggest
         self._view.scroll_mark_onscreen(self._buffer.get_insert())
 
     def _close(self):
@@ -267,7 +327,12 @@ class Suggestions:
             self._list.hide()
 
 
-def best(suggestions, typed, texts=lambda one: (one.label, one.text), anywhere=True):
+def best(
+    suggestions,
+    typed,
+    texts=lambda one: (one.label, one.text, *one.names),
+    anywhere=True,
+):
     """Those that match what was typed, the closest first. anywhere also finds it in
     the middle. texts says what to compare it with."""
     typed = typed.lower()
@@ -288,4 +353,4 @@ def best(suggestions, typed, texts=lambda one: (one.label, one.text), anywhere=T
             continue
         ranked.append((rank, suggestion))
     ranked.sort(key=lambda pair: pair[0])  # equal ones stay in the given order
-    return [suggestion for _, suggestion in ranked[:MOST]]
+    return [suggestion for _, suggestion in ranked]

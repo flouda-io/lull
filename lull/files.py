@@ -5,6 +5,8 @@ import os
 import re
 from pathlib import Path
 
+MOST_SEARCHED = 20000  # files, to stay quick when the folder is huge
+
 
 def has_ending(name):
     """Such as "plan.md" or "photo.png", but not "version 1.2"."""
@@ -42,3 +44,17 @@ def write(path, data):
         new.replace(path)
     finally:
         new.unlink(missing_ok=True)
+
+
+def find_notes(root):
+    """Every note in a folder and the ones inside it, but no hidden ones."""
+    found, seen = [], 0
+    for place, folders, names in os.walk(root):
+        folders[:] = sorted(name for name in folders if not name.startswith("."))
+        seen += len(folders) + len(names)
+        for name in sorted(names, key=str.lower):
+            if name.endswith(".md") and not name.startswith("."):
+                found.append(Path(place, name))
+        if seen > MOST_SEARCHED:
+            break
+    return found

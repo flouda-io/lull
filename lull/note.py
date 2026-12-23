@@ -2,30 +2,27 @@
 """An open note. Each has its own text, undo history, vim, cursor and scroll position,
 which stay as they are while another note is in sight."""
 
-import re
 import uuid
 
 from gi.repository import Adw, Gtk, GtkSource
 
 from lull.note_view import MARGIN, NoteView
 from lull.preview import LivePreview
-from lull.suggestions import Source, Suggestion, Suggestions
+from lull.suggestions import Suggestions
 from lull.vim import Vim
 
 TAB_WIDTH = 4  # in spaces, which is also what the Tab key types
 TITLE_LENGTH = 60  # for a note without a name
 
-# A link to a heading that is being typed: [text](#head
-HEADING_LINK = re.compile(r"\]\(#(?P<typed>[^()]+)$")
-REST_OF_LINK = re.compile(r"[^()\s]*\)")
-
 
 class Note:
     """widget goes into the window. on_modified(note) is called when it gets its first
     unsaved change, and when it has none any more. vim_options are the arguments of Vim
-    that are the same for every note."""
+    that are the same for every note. links has the sources for suggestions."""
 
-    def __init__(self, looks, on_modified, overlay, suggestion_list, vim_options):
+    def __init__(
+        self, looks, on_modified, overlay, suggestion_list, links, vim_options
+    ):
         self.id = str(uuid.uuid4())  # also for a note without a name
         self.path = None
         self.on_disk = None  # the file as we last read or wrote it
@@ -67,7 +64,7 @@ class Note:
             overlay,
             suggestion_list,
             lambda: self.vim.inserting,
-            [Source(HEADING_LINK, REST_OF_LINK, ")", self._suggest_headings)],
+            links.sources(self),
         )
         buffer.connect("modified-changed", lambda _: on_modified(self))
 
@@ -130,6 +127,3 @@ class Note:
             self.view.scroll_to_mark(self.buffer.get_insert(), 0, True, 0, 0.2)
 
         self.view.when_sized(scroll)
-
-    def _suggest_headings(self):
-        return [Suggestion(*anchor) for anchor in self.preview.anchors()]

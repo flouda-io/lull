@@ -474,20 +474,29 @@ class LivePreview:
                 return min(found)[-1]
         return None
 
-    def anchors(self):
-        """What links can point to: each heading's text and its anchor. Not the
-        heading being edited."""
+    def anchors(self, but_here=False):
+        """What links can point to, see below. but_here leaves out the heading that is
+        being edited."""
         self.flush()
-        here = bisect_right(self._starts, self._offset(self._buffer.get_insert())) - 1
-        found = {}
-        for number, line in enumerate(self._lines):
-            if number == here or all(s.kind not in HEADING_SCALES for s in line.spans):
-                continue
-            slug = _slug(line.text)
-            if slug:
-                # Of several with the same anchor, a link can only reach one.
-                found.setdefault(slug, _plain(line.text))
-        return [(text, slug) for slug, text in found.items()]
+        lines = self._lines
+        if but_here:
+            here = self._cursor_line()
+            lines = [*lines[:here], *lines[here + 1 :]]
+        return anchors(lines)
+
+    def in_code(self):
+        """Is the cursor in code, where nothing is a link?"""
+        self.flush()
+        line = self._cursor_line()
+        column = self._offset(self._buffer.get_insert()) - self._starts[line]
+        return any(
+            span.kind == "code_block"
+            or (span.kind == "code" and span.start < column < span.end)
+            for span in self._lines[line].spans
+        )
+
+    def _cursor_line(self):
+        return bisect_right(self._starts, self._offset(self._buffer.get_insert())) - 1
 
     # --- positions
 
@@ -507,6 +516,17 @@ class LivePreview:
             bisect_right(self._starts, first) - 1,
             bisect_right(self._starts, last) - 1,
         )
+
+
+def anchors(lines):
+    """The text and the anchor of each heading in what parse() returned."""
+    found = {}
+    for line in lines:
+        slug = _slug(line.text)
+        if slug and any(span.kind in HEADING_SCALES for span in line.spans):
+            # Of several with the same anchor, a link can only reach one.
+            found.setdefault(slug, _plain(line.text))
+    return [(text, slug) for slug, text in found.items()]
 
 
 def _slug(heading):

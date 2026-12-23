@@ -22,6 +22,7 @@ from lull.completions import complete
 from lull.explorer import Explorer
 from lull.files import note_path, read, write
 from lull.history import History, Place
+from lull.links import LinkSuggestions, linked_path
 from lull.note import Note
 from lull.note_view import MARGIN
 from lull.open_notes import OpenNotes
@@ -91,7 +92,8 @@ class Window(Adw.ApplicationWindow):
 
         self._looks = looks = read_looks(self)
         self._bottom_line.set_caret_color(looks.colors["accent"])
-        self._heading_list = SuggestionList(self._overlay)
+        self._link_list = SuggestionList(self._overlay)
+        self._links = LinkSuggestions(self)
         command_list = SuggestionList(self._overlay, at_bottom=True)
         self._panel = Panel()
         self._files = Explorer(self, folder, looks, command_list)
@@ -255,9 +257,13 @@ class Window(Adw.ApplicationWindow):
         return self.note.path
 
     def _new_note(self):
-        options = self._vim_options
         note = Note(
-            self._looks, self._on_modified, self._overlay, self._heading_list, options
+            self._looks,
+            self._on_modified,
+            self._overlay,
+            self._link_list,
+            self._links,
+            self._vim_options,
         )
         self._zoom.add(note.view)
         if not self._hide_marks:
@@ -267,7 +273,7 @@ class Window(Adw.ApplicationWindow):
         self._set_widths()
         return note
 
-    def _find(self, path):
+    def find_note(self, path):
         """The open note with this file, also if a link leads to it."""
         real = path.resolve()
         for note in self.open_notes:
@@ -311,7 +317,7 @@ class Window(Adw.ApplicationWindow):
     def open_note(self, path, start=False):
         """Go to a note, and open it if it isn't yet. start one that doesn't exist.
         Returns False, and changes nothing, if that fails."""
-        note = self._find(path)
+        note = self.find_note(path)
         if not note:
             if not start and not path.is_file():
                 broken = path.is_symlink()
@@ -355,7 +361,7 @@ class Window(Adw.ApplicationWindow):
         path = note_path(self.folder, name) if name else note.path
         if path is None:
             self.say("open what? :e name")
-        elif self._find(path) is not note:
+        elif self.find_note(path) is not note:
             self.open_note(path, start=True)
         elif note.modified and not force:
             self.say("unsaved changes: :w first, or :e! to drop them")
@@ -399,11 +405,8 @@ class Window(Adw.ApplicationWindow):
 
         name, _, anchor = target.partition("#")
         came_from, here = self.note, self._here()
-        if name:
-            path = self.note.path
-            path = note_path(path.parent if path else self.folder, unquote(name))
-            if not self.open_note(path):
-                return True
+        if name and not self.open_note(linked_path(self.note, name, self.folder)):
+            return True
         if self.note is came_from:
             self._remember(here)
         if anchor:
@@ -436,7 +439,7 @@ class Window(Adw.ApplicationWindow):
             return False
         place, here = places.pop(), self._here()
         open_ones = [note for note in self.open_notes if note.id == place.note]
-        note = open_ones[0] if open_ones else self._find(place.path)
+        note = open_ones[0] if open_ones else self.find_note(place.path)
         if not note:
             if not place.path.is_file():
                 self.say(f"no such note: {place.path.name}")
@@ -484,7 +487,7 @@ class Window(Adw.ApplicationWindow):
         if path is None:
             self.say("this note has no name yet: :w name")
             return False
-        same = self._find(path)
+        same = self.find_note(path)
         if same is note:
             path = note.path
         elif same:

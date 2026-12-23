@@ -91,11 +91,17 @@ path means unsaved changes. Click the viewing mode to go to the next one.
 Click below the end of a note, or keep pressing `j`, to write there. Lull adds the
 empty lines in between once you start.
 
-Type `[text](#` and a letter to get a list of matching headings. `Tab` and `Shift+Tab`,
-or the arrow keys, move through it. `Enter` puts the chosen one in, and `Esc` closes it.
+Type `[text](` to get a list of the notes in the folder, open ones first. Typing on
+narrows it down, by name or by path. `Tab` and `Shift+Tab`, or the arrow keys, move through
+it. `Enter` puts the chosen one in, and `Esc` closes it. Eight are in sight at a time. The same
+keys, or the mouse wheel, scroll to the rest.
 
-The `:` line completes commands, and paths after `:e` and `:w`, in the same way. With
-no list open, `↑` and `↓` bring back earlier commands.
+A `#` lists headings: those of this note after `[text](#`, and those of another one after
+`[text](note.md#`. While notes are listed, `#` takes the chosen one and goes on with its
+headings, so `[](pla#` is enough.
+
+`:` lists the commands in the same way, and paths after `:e` and `:w`. Before you type
+anything, `↓` or `Tab` goes into the list, and `↑` brings back earlier commands.
 
 Search patterns are Python regular expressions, and case-sensitive. Start one with
 `(?i)` to ignore case.
@@ -167,7 +173,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 
 | File | Job |
 | --- | --- |
-| `main.py` | the command line, the window, which notes are open, and links |
+| `main.py` | the command line, the window, which notes are open |
 | `note.py` | an open note: its text, view and vim |
 | `history.py` | the places `Ctrl+O` goes back to |
 | `commands.py` | what the `:` commands do |
@@ -191,7 +197,8 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `completions.py` | what the `:` line suggests |
 | `search.py` | search |
 | `typed_line.py` | the editing keys those two lines share |
-| `suggestions.py` | the list of suggestions, and when links get one |
+| `suggestions.py` | the list of suggestions |
+| `links.py` | where links lead, and what is suggested for them |
 | `files.py` | names, reading and writing of notes |
 | `panel.py` | the side panel: width, edge and tabs |
 | `list_tab.py` | what the tabs share |

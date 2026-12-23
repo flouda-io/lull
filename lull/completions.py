@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from lull.files import note_path
-from lull.suggestions import MOST, Suggestion, best
+from lull.suggestions import ROWS, Suggestion, best
 
 COMMANDS = (
     Suggestion("w", "w", "save"),
@@ -74,5 +74,6 @@ def _paths(command, name, folder):
     if target.exists():
         detail = "overwrites it" if command.endswith("!") else "already exists"
     as_typed = Suggestion(target.name, f"{command} {name}", detail)
-    options = options[: MOST - 1]
-    return [*options, as_typed] if opening else [as_typed, *options]
+    # When opening, it is the last one in sight before any scrolling.
+    place = ROWS - 1 if opening else 0
+    return [*options[:place], as_typed, *options[place:]]

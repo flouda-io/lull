@@ -80,8 +80,9 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 - [ ] Every unnamed note gets a UUID, and the session keeps it under that until it is
   saved or closed. From step 2 on, `Ctrl+O` can go back to one by its UUID.
 - [ ] Bring back the settings: `:width`, text sizes and the panel's width.
-- [ ] Each vault has its own session, stored in its own place. Others can be picked on
-  the command line.
+- [ ] Every directory can be a vault, with its own session, stored in its own place.
+  `lull folder` continues its session, or starts one with a new note. `lull note.md` opens
+  the note in the session of the directory it is in.
 - [ ] `:vault path` switches to another vault and its session in the same window. The
   old session is stored first, unsaved text included, so there is nothing to ask. The
   `:` line suggests vaults that were open before.
@@ -89,7 +90,8 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
   never hides a newer version.
 - [ ] Notice when an open note changes on disk, not only when saving.
 
-To decide: what happens when two windows use the same session?
+The first window on a vault owns its session. A second one starts empty, says so, and
+still asks about unsaved changes when it closes.
 
 ## 4. Search across the vault
 

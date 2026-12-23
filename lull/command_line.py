@@ -33,17 +33,21 @@ class CommandLine:
         self._typed = ""
         self._history_place = len(self._history)
         self._view.set_typing_below(True)
+        self._suggest()
         self._on_change()
 
     def type(self, keyval, char, ctrl, shift):
+        if keyval == Gdk.KEY_Up and not self._list.chosen:
+            self._recall(-1)  # as long as nothing is chosen in the list
+            return
         if self._list.step(keyval, shift):
             return
         if is_escape(keyval, char, ctrl):
             self._end()
         elif keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             self._enter()
-        elif keyval in (Gdk.KEY_Up, Gdk.KEY_Down):
-            self._recall(-1 if keyval == Gdk.KEY_Up else 1)
+        elif keyval == Gdk.KEY_Down:
+            self._recall(1)
         else:
             typed = edit(self._typed, keyval, char, ctrl)
             if typed is None:
@@ -53,15 +57,23 @@ class CommandLine:
 
     def _change(self, typed):
         self._typed = typed
-        self._list.show(self._complete(typed) if typed else [])
+        self._suggest()
         self._on_change()
+
+    def _suggest(self):
+        """Before anything is typed no command is chosen, so Enter can't run one."""
+        self._list.show(self._complete(self._typed), choose=bool(self._typed))
 
     def _recall(self, step):
         place = self._history_place + step
         if 0 <= place <= len(self._history):
             self._history_place = place
             self._typed = [*self._history, ""][place]
-            self._on_change()  # without suggestions, or the arrows would go to them
+            if self._typed:
+                self._list.hide()  # or the arrows would go to it
+            else:
+                self._suggest()
+            self._on_change()
 
     def _enter(self):
         chosen = self._list.chosen
