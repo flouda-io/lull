@@ -28,6 +28,8 @@ from lull.note_view import MARGIN, Caret, NoteView
 from lull.preview import LivePreview
 from lull.suggestions import Source, Suggestion, SuggestionList, Suggestions
 from lull.vim import Vim
+from lull.zoom import KEYS as ZOOM_KEYS
+from lull.zoom import Zoom
 
 APP_ID = "net.flouda.Lull"
 
@@ -58,17 +60,6 @@ TAB_WIDTH = 4  # in spaces, which is also what the Tab key types
 HEADING_LINK = re.compile(r"\]\(#(?P<typed>[^()]+)$")
 REST_OF_LINK = re.compile(r"[^()\s]*\)")
 
-# With Ctrl. The value is the zoom step, or 0 to go back to normal.
-ZOOM_KEYS = {
-    Gdk.KEY_equal: 1,
-    Gdk.KEY_plus: 1,
-    Gdk.KEY_KP_Add: 1,
-    Gdk.KEY_minus: -1,
-    Gdk.KEY_KP_Subtract: -1,
-    Gdk.KEY_0: 0,
-    Gdk.KEY_KP_0: 0,
-}
-
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app, folder, path=None):
@@ -80,6 +71,7 @@ class Window(Adw.ApplicationWindow):
         self._on_disk = None  # the file as we last read or wrote it
         self._message = ""
         self._explorer = None
+        self._keep_explorer = False  # open, also while working on the note
         # Where followed links came from, and where Ctrl+O came from: (path, offset).
         self._history = []
         self._undone = []
@@ -88,7 +80,6 @@ class Window(Adw.ApplicationWindow):
         self._buffer.set_highlight_syntax(False)
         self._buffer.set_highlight_matching_brackets(False)
         self._view = view = NoteView(buffer=self._buffer)
-        view.add_css_class("note")
         view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         # All the spacing goes above lines. Any gap below a line with hidden text can
         # crash GTK when drawing or clicking there (GTK issue 8346, still in 4.24.2).
@@ -103,15 +94,9 @@ class Window(Adw.ApplicationWindow):
         view.set_insert_spaces_instead_of_tabs(True)
 
         self._column = Adw.ClampScrollable(child=view)
-        self._zoom = 0
+        self._zoom = Zoom(view, "note", TEXT_SIZE)
         self._line_length = LINE_LENGTH
-        self._zoom_css = Gtk.CssProvider()
-        Gtk.StyleContext.add_provider_for_display(
-            self.get_display(),
-            self._zoom_css,
-            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
-        )
-        self._apply_zoom()
+        self._set_column_width()
 
         scroller = Gtk.ScrolledWindow(child=self._column)
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -127,10 +112,10 @@ class Window(Adw.ApplicationWindow):
             self._bottom_line.append(part)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        scroller.set_hexpand(True)
-        self._beside = Gtk.Box()  # the note, and what opens at its right
-        self._beside.append(scroller)
-        overlay = Gtk.Overlay(child=self._beside, vexpand=True)
+        # The explorer lies over the note, so that the text never moves for it. It has
+        # its own overlay, below the one for suggestions.
+        note_area = Gtk.Overlay(child=scroller)
+        overlay = Gtk.Overlay(child=note_area, vexpand=True)
         box.append(overlay)
         box.append(self._bottom_line)
         self.set_content(box)
@@ -193,13 +178,14 @@ class Window(Adw.ApplicationWindow):
             self._go_forward,
             suggestion_list,
             lambda typed: complete(typed, self._folder),
-            {"\\": self._toggle_explorer},
+            {"\\": self._explorer_key},
         )
         self._explorer = Explorer(
             self, folder, colors, scheme, match_colors, suggestion_list
         )
-        self._beside.append(self._explorer.widget)
-        self.connect("notify::focus-widget", lambda *_: self.show_status())
+        note_area.add_overlay(self._explorer.widget)
+        self.connect("notify::focus-widget", self._on_focus)
+        self.connect("realize", self._on_realize)
 
         self._suggestions = Suggestions(
             view,
@@ -227,6 +213,8 @@ class Window(Adw.ApplicationWindow):
         if state & Gdk.ModifierType.CONTROL_MASK and keyval in ZOOM_KEYS:
             self._change_zoom(ZOOM_KEYS[keyval])
             return True
+        if state & Gdk.ModifierType.CONTROL_MASK and self._change_side(keyval):
+            return True
         if self._in_explorer:
             return self._explorer.handle_key(keyval, state)
         if self._suggestions.handle_key(keyval, state):
@@ -236,16 +224,14 @@ class Window(Adw.ApplicationWindow):
     # --- zoom
 
     def _change_zoom(self, step):
-        self._zoom = max(-4, min(self._zoom + step, 15)) if step else 0
-        self._apply_zoom()
-        self.say(f"text size {100 + self._zoom * 10}%")
+        zoom = self._explorer.zoom if self._in_explorer else self._zoom
+        zoom.change(step)
+        self._set_column_width()
+        self.say(f"text size {round(zoom.factor * 100)}%")
 
-    def _apply_zoom(self):
-        factor = 1 + self._zoom / 10
-        size = TEXT_SIZE * factor
-        self._zoom_css.load_from_string(f".note {{ font-size: {size:.3f}em; }}")
+    def _set_column_width(self):
         # The column grows with the text, so lines keep about the same words.
-        letters = self._line_length * LETTER_WIDTH * factor
+        letters = self._line_length * LETTER_WIDTH * self._zoom.factor
         width = round(letters) + 2 * MARGIN
         self._column.set_maximum_size(width)
         # Otherwise it already gets narrower before the window is too small for it.
@@ -258,7 +244,7 @@ class Window(Adw.ApplicationWindow):
                 self.say("a number from 40 to 200, such as :width 100")
                 return
             self._line_length = int(typed)
-            self._apply_zoom()
+            self._set_column_width()
         self.say(f"about {self._line_length} characters per line")
 
     # --- messages
@@ -288,15 +274,44 @@ class Window(Adw.ApplicationWindow):
     def _in_explorer(self):
         return self._explorer is not None and self.get_focus() is self._explorer.view
 
-    def _toggle_explorer(self):
-        if self._explorer.widget.get_visible():
-            self.close_explorer()
-        else:
+    def _explorer_key(self):
+        self._explorer.show()  # or only go there, if it is open already
+
+    def _change_side(self, keyval):
+        """Ctrl+H and Ctrl+L, while vim has no other use for them."""
+        active = self._explorer if self._in_explorer else self._vim
+        if keyval not in (Gdk.KEY_h, Gdk.KEY_l) or not active.ready:
+            return False
+        if keyval == Gdk.KEY_h:
+            self._view.grab_focus()
+        elif self._explorer.visible:
             self._explorer.show()
+        return True
+
+    def _on_realize(self, _window):
+        def on_width(*_):
+            GLib.idle_add(self._explorer.fit)  # once everything has its new size
+
+        self.get_surface().connect("notify::width", on_width)
+
+    def _on_focus(self, *_):
+        if self._explorer.visible and self.get_focus() is self._view:
+            self._keep_explorer = True
+        self._view.queue_draw()  # only the active side shows its current line
+        self._explorer.view.queue_draw()
+        self.show_status()
+
+    def leave_explorer(self):
+        """To the note. The explorer closes, unless it was left open before."""
+        if self._keep_explorer:
+            self._view.grab_focus()
+        else:
+            self.close_explorer()
 
     def close_explorer(self):
         self._view.grab_focus()
         self._explorer.widget.set_visible(False)
+        self._keep_explorer = False
 
     @property
     def note_path(self):
@@ -349,6 +364,8 @@ class Window(Adw.ApplicationWindow):
         self._buffer.end_irreversible_action()
         self._buffer.set_modified(False)
         self._buffer.place_cursor(self._buffer.get_start_iter())
+        if self._explorer:
+            self._explorer.refresh()
 
     def _edit(self, name="", force=False):
         """:e opens a note by name. Without one, it reads this note again."""
@@ -487,6 +504,7 @@ class Window(Adw.ApplicationWindow):
             self.say(f"not saved: {error.strerror}")
             return False
         if self._path not in (None, path):
+            self._explorer.refresh()
             self.say(f"copy saved: {path.name}")
             return True
         if self._path is None:
@@ -495,6 +513,7 @@ class Window(Adw.ApplicationWindow):
         self._path, self._on_disk = path, data
         self.set_title(path.name)
         self._buffer.set_modified(False)
+        self._explorer.refresh()
         self.say(f"saved: {path.name}" if name else "saved")
         return True
 

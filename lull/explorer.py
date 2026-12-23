@@ -1,20 +1,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The list of files beside the note. It is text that vim edits, and :w makes the
-folder look like it."""
+"""The list of files, which opens over the right side of the note. It is text that vim
+edits, and :w makes the folder look like it."""
 
 import os
 from pathlib import Path
 
-from gi.repository import Gdk, Gio, GLib, Gtk, GtkSource, Pango
+from gi.repository import Gdk, Gio, GLib, Graphene, Gtk, GtkSource, Pango
 
+from lull.colors import faded
 from lull.file_changes import INDENT, Problem, apply, find_changes
 from lull.line_origins import UNCLEAR, LineOrigins
 from lull.note_view import MARGIN, NoteView
 from lull.preview import Decorations
 from lull.suggestions import Suggestion, best
 from lull.vim import Vim
+from lull.zoom import Zoom
 
-WIDTH = 300
+WIDTH, SMALLEST_WIDTH = 300, 160
+EDGE = 8  # how close to the edge the mouse can drag it
 MOST_CHANGES = 12  # to list before applying them
 MOST_SEARCHED = 20000  # files, to stay quick when the folder is huge
 COMMANDS = (
@@ -31,7 +34,8 @@ COMMANDS = (
 
 class Explorer:
     """widget goes into the window. window has what the explorer needs from it:
-    say, show_status, open_note, note_path, files_moved, close_explorer and quit."""
+    say, show_status, open_note, note_path, files_moved,
+    leave_explorer, close_explorer and quit."""
 
     def __init__(self, window, root, colors, scheme, match_colors, suggestion_list):
         self._window = window
@@ -42,6 +46,8 @@ class Explorer:
         self._open = set()  # folders whose contents are in the list
         self._changes = None  # waiting for a yes
         self._close_after = False
+        self._width = WIDTH
+        self._grabbed_at = 0  # how far from the edge the mouse holds it
         self._last = ""  # the key before this one
         self._yanked = False  # was the last thing to paste yanked, or cut?
         self._pasting = ""
@@ -55,8 +61,8 @@ class Explorer:
         self._origins = LineOrigins(buffer)
 
         self.view = view = _ListView(buffer=buffer)
-        view.add_css_class("explorer")
-        view.set_wrap_mode(Gtk.WrapMode.CHAR)
+        self.zoom = Zoom(view, "explorer", 1)
+        view.set_wrap_mode(Gtk.WrapMode.NONE)
         view.set_pixels_above_lines(6)
         view.set_left_margin(MARGIN)
         view.set_right_margin(MARGIN)
@@ -70,7 +76,7 @@ class Explorer:
         view.preview = _Looks(buffer)
 
         scroller = Gtk.ScrolledWindow(child=view)
-        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.AUTOMATIC)
         scroller.add_css_class("view")
         self._question = Gtk.Label(
             xalign=0,
@@ -83,9 +89,12 @@ class Explorer:
             visible=False,
         )
         self._question.add_css_class("suggestions")
-        self.widget = Gtk.Overlay(child=scroller, width_request=WIDTH, visible=False)
+        self.widget = Gtk.Overlay(
+            child=scroller, width_request=WIDTH, halign=Gtk.Align.END, visible=False
+        )
         self.widget.add_css_class("side")
         self.widget.add_overlay(self._question)
+        self._add_edge()
 
         self._vim = Vim(
             view,
@@ -117,7 +126,51 @@ class Explorer:
         buffer.connect("changed", self._on_changed)
         buffer.connect("end-user-action", self._on_edited)
 
+    def _add_edge(self):
+        """The left edge can be dragged to resize the panel."""
+        edge = Gtk.Box(width_request=EDGE, halign=Gtk.Align.START)
+        edge.set_cursor_from_name("col-resize")
+        drag = Gtk.GestureDrag()
+        drag.connect("drag-begin", self._on_drag_begin)
+        drag.connect("drag-update", self._on_drag)
+        edge.add_controller(drag)
+        self.widget.add_overlay(edge)
+
+    def _on_drag_begin(self, drag, _x, _y):
+        self._grabbed_at = self.widget.get_width() - self._width_at_mouse(drag)
+
+    def _on_drag(self, drag, _x, _y):
+        width = round(self._width_at_mouse(drag) + self._grabbed_at)
+        half = self.widget.get_parent().get_width() // 2
+        self._width = max(SMALLEST_WIDTH, min(width, half))
+        self.fit()
+
+    def fit(self):
+        """Take up to half of the window. In a wider one, the panel gets back the width
+        it was given."""
+        half = self.widget.get_parent().get_width() // 2
+        if half:
+            self.widget.set_size_request(min(self._width, half), -1)
+
+    def _width_at_mouse(self, drag):
+        """From the mouse to the right side. Measured in the parent, because the edge
+        itself moves along."""
+        _, x, y = drag.get_point(None)
+        parent = self.widget.get_parent()
+        mouse = Graphene.Point().init(x, y)
+        _, place = drag.get_widget().compute_point(parent, mouse)
+        return parent.get_width() - place.x
+
     # --- what the window asks for
+
+    @property
+    def visible(self):
+        return self.widget.get_visible()
+
+    @property
+    def ready(self):
+        """Can Ctrl+H leave now, or is something being typed or asked?"""
+        return not self._changes and self._vim.ready
 
     @property
     def status(self):
@@ -140,6 +193,7 @@ class Explorer:
 
     def show(self):
         """Open where it was left, or at the open note the first time."""
+        self.fit()
         self.widget.set_visible(True)
         self.view.grab_focus()
         if not self._loaded:
@@ -147,10 +201,22 @@ class Explorer:
             if note and self.root in note.parents:
                 self._open |= {path for path in note.parents if path != self.root}
             self._load(note)
-        elif not self.has_changes:
-            self._load(self._cursor_path())
         else:
-            self._color()
+            self.refresh()
+
+    def refresh(self):
+        """Keep up with the disk and with which note is open."""
+        if not self._loaded or not self.visible:
+            return
+        if not self.has_changes:
+            before = self._texts(), self._origins.of
+            self._shown = {}
+            rows = self._list(self.root, 0)
+            now = [text for text, _ in rows], [origin for _, origin in rows]
+            if now != before:
+                self._load(self._cursor_path())
+                return
+        self._color()
 
     def handle_key(self, keyval, state):
         """Must see every key first, like Vim's."""
@@ -236,7 +302,7 @@ class Explorer:
             self._window.say("not there yet: :w first")
         elif not self._shown.get(origin, False):
             if self._window.open_note(origin):
-                self._window.close_explorer()
+                self._window.leave_explorer()
         elif self._is_open(row):
             self._close(row)
         else:
@@ -537,7 +603,69 @@ class _SearchInFolders:
 
 
 class _ListView(NoteView):
-    """Without the empty space below that a note has to write in."""
+    """Without the empty space below that a note has to write in. Lines that are too
+    long end in "…", and scroll sideways while the cursor is in the part that is cut."""
+
+    def __init__(self, **properties):
+        super().__init__(**properties)
+        self._idle = 0
+        self.get_buffer().connect("notify::cursor-position", self._on_cursor)
+
+    def _on_cursor(self, *_):
+        if not self._idle:
+            self._idle = GLib.idle_add(self._scroll_back)  # after vim has scrolled
+
+    def _scroll_back(self):
+        """Show the start of the lines again, as soon as the cursor allows it."""
+        self._idle = 0
+        scroll = self.get_hadjustment()
+        if scroll.get_value() and self._cursor_x() < self.get_width() - MARGIN:
+            scroll.set_value(0)
+        return GLib.SOURCE_REMOVE
+
+    def _cursor_x(self):
+        buffer = self.get_buffer()
+        return self.get_iter_location(buffer.get_iter_at_mark(buffer.get_insert())).x
+
+    def do_snapshot_layer(self, layer, snapshot):
+        if layer != Gtk.TextViewLayer.ABOVE_TEXT:
+            NoteView.do_snapshot_layer(self, layer, snapshot)
+            return
+        dots = self.create_pango_layout("…")
+        buffer = self.get_buffer()
+        cursor_line = buffer.get_iter_at_mark(buffer.get_insert()).get_line()
+        for start, top, height in self._visible_lines():
+            self._shorten(snapshot, dots, start, top, height, cursor_line)
+
+    def _shorten(self, snapshot, dots, start, top, height, cursor_line):
+        end = start.copy()
+        if not end.ends_line():
+            end.forward_to_line_end()
+        visible = self.get_visible_rect()
+        side = visible.x + self.get_width()
+        if self.get_iter_location(end).x <= side - MARGIN:
+            return
+        # Cut before the first letter that would touch the dots.
+        dots_width, dots_height = dots.get_pixel_size()
+        limit = side - MARGIN - dots_width
+        _, letter = self.get_iter_at_location(limit, top + height // 2)
+        cut = self.get_iter_location(letter).x
+        if start.get_line() == cursor_line and self._cursor_x() >= cut:
+            return  # the cursor is in there
+
+        # Cover the rest, and draw what is behind the text once more. This is as high as
+        # the highlight of a line, or it would cut into the one of the line above.
+        space = self.get_pixels_above_lines() / 2
+        rest = Graphene.Rect().init(cut, top + space, side - cut, height)
+        snapshot.push_clip(rest)
+        snapshot.append_color(self.colors["background"], rest)
+        self._draw_line(snapshot, start, top, height)
+        snapshot.pop()
+        snapshot.save()
+        place = Graphene.Point().init(cut, top + height - dots_height)
+        snapshot.translate(place)
+        snapshot.append_layout(dots, faded(self.colors["text"], 0.6))
+        snapshot.restore()
 
     def _on_click(self, *_):
         pass

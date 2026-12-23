@@ -215,6 +215,12 @@ class Vim:
             return True
         return False
 
+    @property
+    def ready(self):
+        """Is no text being typed, and no command half typed?"""
+        half = self._keys.waiting or self._pending or self._block.waiting
+        return not (self.typing or self.inserting or half)
+
     def cancel(self):
         """Drop a half-typed command."""
         self._keys.reset()

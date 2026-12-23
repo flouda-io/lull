@@ -57,8 +57,9 @@ The usual vim keys work. These are worth knowing:
 | `y` | copy, to the system clipboard too |
 | `p` | paste what was copied or deleted last |
 | `Ctrl+Shift+C` | copy the selection in any mode |
-| `\` | open or close the explorer |
-| `Ctrl+=` `Ctrl+-` `Ctrl+0` | bigger, smaller or normal text |
+| `\` | open the explorer, or go to it. In the explorer: close it |
+| `Ctrl+H` `Ctrl+L` | go to the note, or to the open explorer |
+| `Ctrl+=` `Ctrl+-` `Ctrl+0` | bigger, smaller or normal text, in the note or the explorer |
 
 | Command | What it does |
 | --- | --- |
@@ -91,9 +92,13 @@ Search patterns are Python regular expressions, and case-sensitive. Start one wi
 
 ## The explorer
 
-`\` opens the files of the folder at the right. The list is text: edit it with the
-usual vim keys, then `:w` makes the folder look like it. Lull shows what will change
-and asks first, unless you only add new files.
+`\` opens the files of the folder, over the right side of the note. The list is text:
+edit it with the usual vim keys, then `:w` makes the folder look like it. Lull shows
+what will change and asks first, unless you only add new files.
+
+It closes when you open a note from it. To keep it open while you write, go to the
+note with `Ctrl+H` or a click. Then it stays until you close it. Drag its left edge
+to resize it, up to half of the window.
 
 | To | Do this |
 | --- | --- |
@@ -143,6 +148,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `table_layout.py` | lines up tables |
 | `text_layout.py` | what those two share |
 | `note_view.py` | draws bullets, checkboxes, rules and quote bars |
+| `zoom.py` | text sizes |
 | `colors.py` | gets colors from the theme, and colors code |
 | `vim.py` | the only way into vim |
 | `key_sequence.py` | knows when a vim command is half typed |
@@ -155,7 +161,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `typed_line.py` | the editing keys those two lines share |
 | `suggestions.py` | the list of suggestions, and when links get one |
 | `files.py` | names, reading and writing of notes |
-| `explorer.py` | the list of files beside the note |
+| `explorer.py` | the list of files over the note |
 | `line_origins.py` | remembers which file each of its lines stands for |
 | `file_changes.py` | turns the edited list into changes on disk |
 

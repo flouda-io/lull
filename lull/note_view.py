@@ -120,18 +120,22 @@ class NoteView(GtkSource.View):
             return
         self._check_font()
         self._repaint_all(snapshot)
+        for where, top, height in self._visible_lines():
+            self._draw_line(snapshot, where, top, height)
+        if self.rows_past_end:
+            self._draw_past_end(snapshot)
+
+    def _visible_lines(self):
+        """The start, top and height of each line in sight."""
         visible = self.get_visible_rect()
         where, _ = self.get_line_at_y(visible.y)
         while True:
             top, height = self.get_line_yrange(where)
             if top > visible.y + visible.height:
                 break
-            self._draw_line(snapshot, where, top, height)
+            yield where.copy(), top, height
             if not where.forward_line():
                 break
-
-        if self.rows_past_end:
-            self._draw_past_end(snapshot)
 
     def _repaint_all(self, snapshot):
         """GTK only repaints where something changed, and measures letters a little
@@ -139,8 +143,9 @@ class NoteView(GtkSource.View):
         layer that is different every time makes it repaint the whole note."""
         self._odd_frame = not self._odd_frame
         layer = Gdk.RGBA(red=float(self._odd_frame), alpha=0)
-        top = self.get_visible_rect().y
-        snapshot.append_color(layer, _rect(0, top, self.get_width(), self.get_height()))
+        visible = self.get_visible_rect()
+        everything = _rect(visible.x, visible.y, self.get_width(), self.get_height())
+        snapshot.append_color(layer, everything)
 
     def set_highlight(self, name, ranges):
         """Color pieces of text, given as pairs of offsets. name is one of the
@@ -197,8 +202,7 @@ class NoteView(GtkSource.View):
         # Past the end of the row, or from before it, it fills the whole side.
         to_edge = last > end or (goes_on and last == end)
         from_edge = first < start or (first == start and to_edge)
-        left = MARGIN - HIGHLIGHT_REACH
-        right = self.get_width() - left
+        left, right = self._highlight_sides()
         if not from_edge:
             left = self._place(max(first, start)).x
         if not to_edge:
@@ -206,6 +210,11 @@ class NoteView(GtkSource.View):
         if right > left:
             box = _rect(left, top, right - left, bottom - top)
             snapshot.append_color(color, box)
+
+    def _highlight_sides(self):
+        scrolled = self.get_visible_rect().x  # only in a view that does not wrap
+        beside = MARGIN - HIGHLIGHT_REACH
+        return scrolled + beside, scrolled + self.get_width() - beside
 
     def _draw_past_end(self, snapshot):
         """The current line and the caret, where there is no text yet."""
@@ -218,8 +227,8 @@ class NoteView(GtkSource.View):
         snapshot.append_color(self.colors["accent"], caret)
 
     def _draw_highlight(self, snapshot, top, height):
-        left = MARGIN - HIGHLIGHT_REACH
-        line = _rect(left, top, self.get_width() - 2 * left, height)
+        left, right = self._highlight_sides()
+        line = _rect(left, top, right - left, height)
         _rounded(snapshot, faded(self.colors["text"], 0.05), line, HIGHLIGHT_RADIUS)
 
     def _draw_line(self, snapshot, start, top, height):
@@ -228,7 +237,7 @@ class NoteView(GtkSource.View):
         width = self.get_width() - 2 * MARGIN
         # Halfway into the space above, so the text sits in the middle.
         space = ROW_LINE if found.row_line else self.get_pixels_above_lines() / 2
-        if found.current and not self.rows_past_end:
+        if found.current and self.is_focus() and not self.rows_past_end:
             self._draw_highlight(snapshot, top + space, height)
         self._draw_highlights(snapshot, start, top, height, space)
         for depth, color in enumerate(found.quotes):
