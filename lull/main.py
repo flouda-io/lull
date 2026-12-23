@@ -670,7 +670,7 @@ class Window(Adw.ApplicationWindow):
         if link is None:
             return False
         target = link.target
-        if re.match(r"(https?://|mailto:)", target):
+        if re.match(r"(https?://|mailto:)", target, re.IGNORECASE):
             Gtk.UriLauncher.new(target).launch(self, None, None)
             return True
         if re.match(r"[a-z][a-z0-9+.-]*:", target, re.IGNORECASE):

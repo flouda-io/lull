@@ -14,8 +14,8 @@ doesn't go in.
   on the cursor's line and on selected lines, which show the source.
 - **Vim keys:** including visual block mode, search as you type, and `:` commands.
 - **Your theme:** all colors come from your GTK theme.
-- **Links:** follow them to headings, other notes and the web, and come back. Lull
-  suggests notes and headings while you type one.
+- **Links:** follow them to headings, other notes and the web, and come back. Plain
+  website addresses work too. Lull suggests notes and headings while you type a link.
 - **Search** in all notes of the vault, as you type.
 - **Lists, checkboxes, quotes and callouts** such as `[!NOTE]`.
 - **Tables** with lined-up columns that wrap, and **code blocks** with syntax highlighting.
@@ -304,6 +304,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `bottom_line.py` | mode, path and viewing mode below the note |
 | `preview.py` | styles the text and hides syntax |
 | `markdown_spans.py` | finds out what is what in the markdown |
+| `addresses.py` | finds plain website addresses |
 | `treesitter.py` | talks to the tree-sitter library |
 | `list_layout.py` | lines up lists |
 | `table_layout.py` | lines up tables |

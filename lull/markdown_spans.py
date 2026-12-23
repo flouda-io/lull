@@ -4,6 +4,7 @@
 import re
 from typing import NamedTuple
 
+from lull.addresses import find_addresses
 from lull.treesitter import Grammar, Point, node_range, range_without_children
 
 DEEPEST_QUOTE = 4
@@ -151,6 +152,9 @@ _INLINE = Grammar(
     """,
 )
 
+# An address in one of these is part of it, not a link of its own.
+_NO_ADDRESSES = {"code", "link", "target_link", "autolink", "dim"}
+
 # These style whole lines, from the first column through the line break.
 _WHOLE_LINES = {"code_block", "quote"}
 
@@ -240,7 +244,13 @@ def parse(text, highlight):
             )
 
     def add_inline(ranges):
+        styles, taken = [], []  # taken is where no address can start
+        # The nodes are gone after this loop, so keep only where they are.
         for found in _INLINE.matches(source, ranges):
+            for name, node in found.items():
+                where = node_range(node)
+                if name in _NO_ADDRESSES:
+                    taken.append((where.start_point, where.end_point))
             if "link" in found:
                 # Everything around the link's text is syntax: [ and ](url)
                 link = node_range(found["link"])
@@ -264,7 +274,38 @@ def parse(text, highlight):
             else:
                 for name, node in found.items():
                     where = node_range(node)
-                    add(name, where.start_point, where.end_point)
+                    styles.append((name, where.start_point, where.end_point))
+        addresses = add_addresses(ranges, taken)
+        for name, start, end in styles:
+            # A _ or * in an address is part of it, and does not make text italic.
+            if not within(start, addresses):
+                add(name, start, end)
+
+    def add_addresses(ranges, taken):
+        """Style plain addresses as links, and return where they are."""
+        addresses = []
+        for part in ranges:
+            for row, first, last in pieces(part.start_point, part.end_point):
+                for start, end in find_addresses(raw_lines[row], first, last):
+                    where = Point(row, start), Point(row, end)
+                    if within(where[0], taken):
+                        continue
+                    addresses.append(where)
+                    add("link_text", *where)
+                    target = raw_lines[row][start:end].decode()
+                    if target[:4].lower() == "www.":
+                        target = f"http://{target}"
+                    links[row].append(
+                        Link(characters(row, start), characters(row, end), target, "")
+                    )
+        return addresses
+
+    def within(point, places):
+        point = point.row, point.column
+        return any(
+            (start.row, start.column) <= point < (end.row, end.column)
+            for start, end in places
+        )
 
     def node_text(node):
         where = node_range(node)
