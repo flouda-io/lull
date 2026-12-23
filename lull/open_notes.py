@@ -108,7 +108,7 @@ class OpenNotes(ListTab):
         """Show these, with the cursor on one of them. If it is gone, stay close."""
         row = notes.index(here) if here in notes else min(self._row(), len(notes) - 1)
         column = self._cursor_column() if here in self._notes else 0
-        self._notes = notes
+        self._notes = list(notes)  # a copy, because the window changes its own
         buffer = self._buffer
         parts = [(note.title, self._place(note)) for note in notes]
         texts = [f"{title}  {place}" if place else title for title, place in parts]
