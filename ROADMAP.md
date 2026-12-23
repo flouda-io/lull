@@ -89,7 +89,7 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
   `:` line suggests vaults that were open before.
 - [x] Remember what each file looked like on disk, so that restoring unsaved text
   never hides a newer version.
-- [ ] Notice when an open note changes on disk, not only when saving.
+- [x] Notice when an open note changes on disk, not only when saving.
 
 The first window on a vault owns its session. A second one starts empty, says so, and
 still asks about unsaved changes when it closes.

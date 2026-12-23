@@ -118,6 +118,11 @@ and press `d`. A note without a name is listed by its first line.
 
 The panel shows its tabs at the top. `Tab` and `Shift+Tab` go through them.
 
+When another program changes the file of an open note, the note follows, and the cursor
+stays on its line. `u` brings the old text back. With unsaved changes, your text stays and
+the bottom line tells you: `:w!` overwrites the file, `:e!` takes its version. If the file
+is gone, `:w` creates it again.
+
 ## Sessions
 
 Every folder you open Lull in has its own session: its open notes with their cursors and
@@ -193,6 +198,8 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `note.py` | an open note: its text, view and vim |
 | `session.py` | brings a folder's session back, and says when to store it |
 | `session_files.py` | how sessions look on disk |
+| `disk_watch.py` | notices when the files of open notes change |
+| `text_changes.py` | what differs between two versions of a text |
 | `history.py` | the places `Ctrl+O` goes back to |
 | `commands.py` | what the `:` commands do |
 | `bottom_line.py` | mode, path and viewing mode below the note |
@@ -225,10 +232,10 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `line_origins.py` | remembers which file each of its lines stands for |
 | `file_changes.py` | turns the edited list into changes on disk |
 
-The parts that move files and keep sessions have tests, which only touch a temporary folder:
+Some parts have tests, which only touch a temporary folder:
 
 ```bash
-python -m unittest tests/test_file_changes.py tests/test_session_files.py
+python -m unittest tests/test_*.py
 ```
 
 ## Not planned

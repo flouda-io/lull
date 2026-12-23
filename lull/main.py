@@ -19,6 +19,7 @@ from lull.bottom_line import BottomLine
 from lull.colors import read_looks
 from lull.commands import note_commands
 from lull.completions import complete
+from lull.disk_watch import DiskWatch
 from lull.explorer import Explorer
 from lull.files import fingerprint, note_path, read, write
 from lull.history import History, Place
@@ -72,6 +73,7 @@ class Window(Adw.ApplicationWindow):
         self.open_notes = []  # the one used last comes first
         self._history = History()
         self._session = Session(self)
+        self._disk = DiskWatch(self)
         self._message = ""
         self._leaving = False  # is it decided that the window closes?
         self.line_length = LINE_LENGTH
@@ -130,6 +132,7 @@ class Window(Adw.ApplicationWindow):
             self.say(news)
         self.connect("notify::focus-widget", self._on_focus)
         self.connect("realize", self._on_realize)
+        self.connect("notify::is-active", self._on_active)
 
         # On the window, so it runs before the key reaches vim in the text.
         keys = Gtk.EventControllerKey.new()
@@ -232,6 +235,7 @@ class Window(Adw.ApplicationWindow):
         else:
             (text, remark), typing = self._active.status, self._active.typing
         self._bottom_line.show(text, remark, typing)
+        self._disk.try_again()
 
     def refuse_edit(self):
         self.say("read-only (:live to edit)")
@@ -242,6 +246,7 @@ class Window(Adw.ApplicationWindow):
         if path and self.folder in path.parents:
             path = path.relative_to(self.folder)
         self._bottom_line.show_path(str(path or "new note"))
+        self._disk.follow_notes()  # every change of notes or names comes by here
 
     def _on_modified(self, note):
         if note is self.note:
@@ -260,11 +265,20 @@ class Window(Adw.ApplicationWindow):
         """What the keyboard is in: a tab of the panel, or the note's vim."""
         return self._panel.tab if self._in_panel else self.note.vim
 
+    @property
+    def ready(self):
+        """Is nothing being typed, asked or half done?"""
+        return self._active.ready and self.note.vim.ready
+
     def _on_realize(self, _window):
         def on_width(*_):
             GLib.idle_add(self._panel.fit)  # once everything has its new size
 
         self.get_surface().connect("notify::width", on_width)
+
+    def _on_active(self, *_):
+        if self.is_active():
+            self._disk.check()  # in case watching the files missed something
 
     def _on_focus(self, *_):
         self.note.view.queue_draw()  # only the active side shows its current line
@@ -296,6 +310,8 @@ class Window(Adw.ApplicationWindow):
         for note in self.open_notes:
             if note.path:
                 note.path = relocate(note.path)
+                if not note.path.exists():
+                    note.seen = None  # deleted in the file list, so that is no news
         self._show_path()
         self._session.touch()
 
@@ -438,6 +454,7 @@ class Window(Adw.ApplicationWindow):
         self.open_notes.remove(note)
         self._stack.remove(note.widget)
         self._history.forget(note)
+        self._disk.follow_notes()
         self._session.touch()
 
     # --- links

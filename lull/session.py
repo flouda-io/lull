@@ -97,6 +97,8 @@ class Session:
             note.fill_unsaved(text, one.on_disk)
             if not problem and fingerprint(data) != one.on_disk:
                 problem = "changed on disk (:w! keeps your text, :e! takes the file)"
+        if one.path and not saved:
+            note.seen = fingerprint(data)  # what there is to say about it is said here
         if one.mode != "live":
             note.set_mode(one.mode)
         note.show_offset(one.cursor)

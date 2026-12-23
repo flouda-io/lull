@@ -10,6 +10,7 @@ from lull.files import fingerprint
 from lull.note_view import MARGIN, NoteView
 from lull.preview import LivePreview
 from lull.suggestions import Suggestions
+from lull.text_changes import find_changes, moved
 from lull.vim import Vim
 
 TAB_WIDTH = 4  # in spaces, which is also what the Tab key types
@@ -27,8 +28,9 @@ class Note:
         self.id = str(uuid.uuid4())  # also for a note without a name
         self.path = None
         self.on_disk = None  # the fingerprint of the file as we last read or wrote it
+        self.seen = None  # that of the file when we last looked at it
         self._on_modified = on_modified
-        self._restored = False  # was it filled with text that is not on disk?
+        self._apart = False  # is the text not what the file has, whatever GTK says?
 
         self.buffer = buffer = GtkSource.Buffer()
         buffer.set_highlight_syntax(False)
@@ -73,8 +75,8 @@ class Note:
 
     @property
     def modified(self):
-        # Undoing everything in a restored note does not lead back to what is on disk.
-        return self._restored or self.buffer.get_modified()
+        # Undoing everything does not always lead back to what is on disk.
+        return self._apart or self.buffer.get_modified()
 
     @property
     def blank(self):
@@ -107,13 +109,33 @@ class Note:
         it was started from."""
         self._set_text(text)
         self.on_disk = on_disk
-        self._restored = True
+        self.set_apart()
+
+    def set_apart(self):
+        """The text is not on disk, though nothing was changed here."""
+        self._apart = True
         self._on_modified(self)
+
+    def take(self, text, data):
+        """Show a new version of the file. Undo brings the old one back."""
+        changes = find_changes(self.text, text)
+        cursor = moved(self.cursor_offset, changes)
+        buffer = self.buffer
+        selecting = buffer.get_has_selection()
+        buffer.begin_user_action()
+        # From the end, so that the earlier positions stay right.
+        for start, end, new in reversed(changes):
+            buffer.delete(*map(buffer.get_iter_at_offset, (start, end)))
+            buffer.insert(buffer.get_iter_at_offset(start), new)
+        buffer.end_user_action()
+        if not selecting:
+            buffer.place_cursor(buffer.get_iter_at_offset(cursor))
+        self.saved(data)
 
     def saved(self, data):
         """The text is the same as the file now, which has this content."""
-        self.on_disk = fingerprint(data)
-        self._restored = False
+        self.on_disk = self.seen = fingerprint(data)
+        self._apart = False
         self.buffer.set_modified(False)
         self._on_modified(self)  # GTK did not know about restored text
 
