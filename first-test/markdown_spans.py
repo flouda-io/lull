@@ -86,8 +86,8 @@ _BLOCKS = Grammar(
     (atx_heading (atx_h4_marker) @heading_mark) @h4
     (atx_heading (atx_h5_marker) @heading_mark) @h5
     (atx_heading (atx_h6_marker) @heading_mark) @h6
-    (setext_heading (setext_h1_underline) @dim) @h1
-    (setext_heading (setext_h2_underline) @dim) @h2
+    (setext_heading (setext_h1_underline) @underline) @h1
+    (setext_heading (setext_h2_underline) @underline) @h2
     (fenced_code_block) @code_block
     (fenced_code_block_delimiter) @dim
     (info_string) @dim
@@ -391,6 +391,10 @@ def parse(text, highlight):
             if name in found:
                 start = node_range(found[name]).start_point
                 row_starts[start.row] = start.column
+        if "underline" in found:
+            if len(node_text(found["underline"]).strip()) < 2:
+                continue  # a lone - is much more likely the start of a list
+            found["dim"] = found.pop("underline")
         if "quote" in found:
             add_bar(node_range(found["quote"]))
         if "nested" in found:

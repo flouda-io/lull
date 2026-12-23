@@ -129,6 +129,7 @@ class LivePreview:
             buffer.create_mark(None, start, False),
         )
 
+        view.connect("realize", self._on_realize)
         buffer.connect_after("insert-text", self._on_insert)
         buffer.connect_after("delete-range", self._on_delete)
         buffer.connect("changed", self._on_changed)
@@ -154,7 +155,7 @@ class LivePreview:
         self._schedule()
 
     def flush(self):
-        """Do any waiting update now. Called before each key reaches vim."""
+        """Do any waiting update now. Called before each key and each frame."""
         if self._idle:
             GLib.source_remove(self._idle)
             self._idle = 0
@@ -185,9 +186,16 @@ class LivePreview:
             self._schedule()
 
     def _schedule(self):
-        # High priority: runs before the next frame, so nothing flickers.
         if not self._idle:
             self._idle = GLib.idle_add(self._on_idle, priority=GLib.PRIORITY_HIGH_IDLE)
+        # The idle call is usually first, but GTK sometimes draws a frame before it.
+        # That frame would show new text with old bullets, so it must update too.
+        clock = self._view.get_frame_clock()
+        if clock:
+            clock.request_phase(Gdk.FrameClockPhase.UPDATE)
+
+    def _on_realize(self, view):
+        view.get_frame_clock().connect("update", lambda _clock: self.flush())
 
     def _on_idle(self):
         self._idle = 0
