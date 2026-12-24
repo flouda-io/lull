@@ -155,7 +155,7 @@ is for the edits in between.
 
 - [x] Emoji such as `:sweat_smile:`, with suggestions that show the emoji. The emoji
   itself goes into the file, because that works everywhere.
-- [ ] Templates from a `templates` folder in the vault: `:template name` puts one in the
+- [x] Templates from a `templates` folder in the vault: `:template name` puts one in the
   note. No placeholders.
 
 ### Rendering
@@ -179,4 +179,4 @@ Plugins, macros, a graph view, ribbons, sync, a tab bar over the note, or a maze
 
 ## Someday
 
-- [ ] `:hjkl` says "you know you can use `w`, right?"
+- [x] `:hjkl` says "you know you can use `w`, right?"
