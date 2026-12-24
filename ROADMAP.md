@@ -153,9 +153,10 @@ is for the edits in between.
 
 ### Writing
 
-- [ ] Emoji such as `:sweat_smile:`, with suggestions that show the emoji. The emoji
+- [x] Emoji such as `:sweat_smile:`, with suggestions that show the emoji. The emoji
   itself goes into the file, because that works everywhere.
-- [ ] Templates from a `templates` folder in the vault.
+- [ ] Templates from a `templates` folder in the vault: `:template name` puts one in the
+  note. No placeholders.
 
 ### Rendering
 

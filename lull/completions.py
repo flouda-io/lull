@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""What the ":" line suggests: Lull's commands, paths after :e and :w, and
-folders after :vault."""
+"""What the ":" line suggests: Lull's commands, paths after :e and :w,
+folders after :vault, and templates after :template."""
 
 import os
 import re
@@ -8,6 +8,7 @@ from pathlib import Path
 
 from lull.files import note_path, short
 from lull.suggestions import ROWS, Suggestion, best
+from lull.templates import template_names
 
 COMMANDS = (
     Suggestion("w", "w", "save"),
@@ -27,6 +28,9 @@ COMMANDS = (
     Suggestion("e", "e", "read again from disk"),
     Suggestion("e name", "e ", "open or start a note", goes_on=True),
     Suggestion("e!", "e!", "read again and drop changes"),
+    Suggestion(
+        "template name", "template ", "put a template in this note", goes_on=True
+    ),
     Suggestion("live", "live", "source on the cursor's line"),
     Suggestion("read-only", "read-only", "never the source"),
     Suggestion("source", "source", "only the source"),
@@ -39,11 +43,17 @@ COMMANDS = (
 )
 WITH_PATH = re.compile(r"(e!?|new|w!?|wq|x) +(.*)")
 WITH_VAULT = re.compile(r"vault +(.*)")
+WITH_TEMPLATE = re.compile(r"template +(.*)")
 
 
 def complete(typed, folder, known_vaults):
     """The suggestions for a ":" line, without its colon. known_vaults() returns the
     folders that were opened before."""
+    with_template = WITH_TEMPLATE.fullmatch(typed)
+    if with_template:
+        names = template_names(folder)
+        options = [Suggestion(name, f"template {name}") for name in names]
+        return best(options, with_template[1], lambda one: (one.label,))
     with_path = WITH_PATH.fullmatch(typed)
     with_vault = WITH_VAULT.fullmatch(typed)
     if not with_path and not with_vault:

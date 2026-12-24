@@ -71,12 +71,13 @@ def find_broken(root, changes, open_texts, corrected):
     return broken
 
 
-def name_links(text, root, path, moves):
+def name_links(text, root, path, moves, images=False):
     """The text of a note that gets its name, and with that its path. Until then its links
-    start in the vault's root. moves has the images that go along with it."""
+    start in the vault's root. moves has the images that go along with it.
+    images also corrects the addresses of images."""
     before = Path(os.path.abspath(root), path.name)
     moved = dict(moves)
-    for start, end, address in reversed(list(addresses_in(text, images=False))):
+    for start, end, address in reversed(list(addresses_in(text, images=images))):
         target = _target(address, before)
         if not target:
             continue

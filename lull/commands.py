@@ -4,6 +4,8 @@ explorer.py the commands of the file list."""
 
 import re
 
+from lull.templates import use_template
+
 
 def note_commands(window):
     """Each gets what was typed after its name."""
@@ -36,6 +38,8 @@ def note_commands(window):
         "retab": lambda _: _retab(window),
         "clear-history": lambda _: window.clear_history(),
         "clear-history!": lambda _: window.clear_history(sure=True),
+        "template": lambda name: use_template(window, name),
+        "hjkl": lambda _: window.say("you know you can use `w`, right?"),
         "width": lambda typed: _set_line_length(window, typed),
     }
 

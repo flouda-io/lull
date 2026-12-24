@@ -87,6 +87,7 @@ The usual vim keys work. These are worth knowing:
 | `:w name` | name a new note, or save a copy of this one |
 | `:w!` | save even if the file changed on disk or already exists |
 | `:new` | start an empty note. `:w name` names it |
+| `:template name` | put the text of a note from `templates/` in this one |
 | `:vault folder` | go on in another folder, in the same window |
 | `:vault` | show which folder this is |
 | `:e name` | open a note, or start a new one, in this vault |
@@ -119,9 +120,13 @@ A `#` lists headings: those of this note after `[text](#`, and those of another 
 `[text](note.md#`. While notes are listed, `#` takes the chosen one and goes on with its
 headings, so `[](pla#` is enough.
 
-`:` lists the commands in the same way, paths after `:e` and `:w`, and folders after
-`:vault`. Before you type anything, `↓` or `Tab` goes into the list, and `↑` brings back
-earlier commands.
+`:` lists the commands in the same way, paths after `:e` and `:w`, folders after `:vault`,
+and templates after `:template`. Before you type anything, `↓` or `Tab` goes into the
+list, and `↑` brings back earlier commands.
+
+A template is a normal note in the `templates` folder of the vault. `:template` puts its
+text on the cursor's line if that is empty, or else below it. Its links and images keep
+leading to the same places.
 
 To fix a command or a search, move with `←` and `→`, `Home` and `End`, or by word with
 `Ctrl+←` and `Ctrl+→`. `Ctrl+Backspace` and `Ctrl+Delete` delete a word.
@@ -347,6 +352,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `pattern.py` | what a typed search means |
 | `typed_line.py` | the text and caret of those two lines |
 | `suggestions.py` | the list of suggestions |
+| `templates.py` | what `:template` puts in a note |
 | `emoji.py` | what is suggested after a `:` |
 | `links.py` | where links lead, and what is suggested for them |
 | `files.py` | names, reading and writing of notes |
