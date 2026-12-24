@@ -977,16 +977,16 @@ class Window(Adw.ApplicationWindow):
 
 def main():
     parser = argparse.ArgumentParser(prog="lull", description="A calm markdown editor.")
-    where = parser.add_mutually_exclusive_group()
-    where.add_argument(
+    parser.add_argument(
         "path",
         nargs="?",
         help="a note, or a folder to go on in (default: this folder)",
     )
-    where.add_argument(
+    parser.add_argument(
         "--last",
         action="store_true",
-        help="go on in the folder that was opened last, or in your home folder",
+        help="go on in the folder that was opened last, or in your home folder. With a "
+        "note: in the outermost folder around it that was opened before",
     )
     parser.add_argument(
         "--profile",
@@ -998,7 +998,7 @@ def main():
     if not usable_name(args.profile):
         parser.error("a profile is named with letters, numbers, dots, - and _")
     profile = Profile(args.profile)
-    if args.last:
+    if args.last and not args.path:
         path = profile.last_vault() or Path.home()
     else:
         path = note_path(Path.cwd(), args.path or ".")
@@ -1007,7 +1007,10 @@ def main():
         parser.error(f"no such folder: {folder}")
     # A vault is always the real folder. A note in it can be a link.
     folder = folder.resolve()
-    note = note and folder / note.name
+    if note:
+        note = folder / note.name
+        if args.last:
+            folder = profile.vault_around(folder)
 
     # Every window is its own process for now, so one can't take down the others.
     flags = Gio.ApplicationFlags.NON_UNIQUE

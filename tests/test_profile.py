@@ -7,6 +7,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from lull.profile import Profile, usable_name
 
@@ -63,6 +64,20 @@ class Profiles(unittest.TestCase):
         two.rmdir()
         self.assertIsNone(self.profile.last_vault())  # and not one
         self.assertEqual(self.profile.vaults(), [one])
+
+    def test_the_vault_around_a_folder(self):
+        around = self.profile.vault_around
+        deep = self.notes / "work" / "deep"
+        deep.mkdir(parents=True)
+        self.assertEqual(around(deep), deep)
+        self.open_vault(self.notes / "work", 3)
+        self.assertEqual(around(deep), self.notes / "work")
+        self.open_vault(self.notes, 1)
+        self.assertEqual(around(deep), self.notes)
+        self.assertEqual(around(self.notes), self.notes)
+        self.assertEqual(around(self.root / "notes-2"), self.root / "notes-2")
+        with patch.object(Path, "home", return_value=self.notes):
+            self.assertEqual(around(deep), self.notes / "work")
 
     def test_folders_that_are_no_vault(self):
         self.know(self.notes / "plan.md", "text")

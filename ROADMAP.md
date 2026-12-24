@@ -171,7 +171,8 @@ is for the edits in between.
 - [x] A logo, and an entry for application launchers.
 - [x] `lull --last` goes on in the folder that was opened last. The launcher runs it.
 - [x] `:help` opens the README in a new note.
-- [ ] Open `.md` files from other programs, such as a file manager.
+- [x] Open `.md` files from other programs, such as a file manager, in the vault they
+  belong to. Lull never makes itself the default.
 - [ ] An Arch package.
 
 ## Later

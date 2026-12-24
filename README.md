@@ -49,6 +49,7 @@ ln -s "$PWD/bin/lull" ~/.local/bin/lull
 | `lull ~/notes` | that folder, as you left it. The first time, a new note |
 | `lull ideas.md` | that note, or a new one with that name, in the session of its folder |
 | `lull --last` | the folder you opened last. If there is none or it is gone, your home folder |
+| `lull --last ideas.md` | that note, in the outermost folder around it that you opened before. If there is none, in its own folder. Your home folder does not count |
 | `lull --profile work` | the same, but with sessions and unsaved text of its own |
 
 You can leave out `.md`. Your `.md` files only change with `:w`, in the note or in the
@@ -69,7 +70,12 @@ sed "s|^Exec=|Exec=$HOME/.local/bin/|" data/net.flouda.Lull.desktop >| ~/.local/
 ln -s "$PWD/data/net.flouda.Lull.svg" ~/.local/share/icons/hicolor/scalable/apps/
 ```
 
-It runs `lull --last`.
+It runs `lull --last`, also with a note that you open from another program. Lull never makes
+itself the default for `.md` files. To do that yourself:
+
+```bash
+xdg-mime default net.flouda.Lull.desktop text/markdown
+```
 
 ## Keys
 

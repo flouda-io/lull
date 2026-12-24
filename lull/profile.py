@@ -57,6 +57,17 @@ class Profile:
         last = next(iter(self._opened()), None)
         return last if last and last.is_dir() else None
 
+    def vault_around(self, folder):
+        """The outermost vault that a folder is in, or else the folder itself. The home
+        folder does not count, because nearly everything is in there."""
+        home = Path.home().resolve()
+        around = [
+            vault
+            for vault in self.vaults()
+            if vault in folder.parents and vault not in (home, *home.parents)
+        ]
+        return min(around, key=lambda vault: len(vault.parts), default=folder)
+
     def _opened(self):
         """Also those that are gone by now."""
         found = []
