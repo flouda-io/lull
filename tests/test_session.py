@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tries that unsaved text follows a note that moves, with a window that only has what
-that needs. Run it with python -m unittest tests/test_session.py"""
+"""Tries what happens to unsaved text and history when notes move or go to the trash, with
+a window that only has what that needs. Run it with python -m unittest tests/test_session.py"""
 
 import tempfile
 import unittest
@@ -11,6 +11,7 @@ from unittest.mock import patch
 from lull.file_changes import Changes
 from lull.profile import Profile
 from lull.session import Session
+from lull.versions import Versions
 
 
 class FollowsMoves(unittest.TestCase):
@@ -61,6 +62,51 @@ class FollowsMoves(unittest.TestCase):
             self.assertIn("broken", self.move())
         self.assertEqual(self.kept(self.new), "unsaved")
         self.assertEqual(self.said, [])
+
+
+class Trash(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.profile = Profile("default", self.root / "state")
+        self.session = Session(SimpleNamespace(), self.profile)
+
+    def write(self, *names):
+        for name in names:
+            Versions(self.profile.note(self.root / name)).record(name.encode())
+
+    def move(self, moves, trash):
+        moves = [(self.root / old, self.root / new) for old, new in moves]
+        trash = [self.root / name for name in trash]
+        problem = self.session.files_moved(Changes(moves, [], trash, [], {}))
+        self.assertEqual(problem, "")
+
+    def history(self, name):
+        """The text of each version."""
+        versions = Versions(self.profile.note(self.root / name))
+        return [versions.text(one) for one in versions.load().versions]
+
+    def test_a_note(self):
+        self.write("a.md", "b.md")
+        unsaved = self.profile.note(self.root / "a.md") / "unsaved.md"
+        unsaved.write_text("unsaved")
+        self.move([], ["a.md"])
+        self.assertEqual((self.history("a.md"), self.history("b.md")), ([], ["b.md"]))
+        self.assertEqual(unsaved.read_text(), "unsaved")
+
+    def test_another_note_gets_its_name(self):
+        self.write("a.md", "b.md")
+        self.move([("b.md", "a.md")], ["a.md"])
+        self.assertEqual(self.history("a.md"), ["b.md"])
+
+    def test_a_folder_and_a_note_that_leaves_it(self):
+        self.write("work/a.md", "work/deep/b.md", "work/leaves.md", "work-2/c.md")
+        self.move([("work/leaves.md", "leaves.md")], ["work"])
+        self.assertEqual(self.history("work/a.md"), [])
+        self.assertEqual(self.history("work/deep/b.md"), [])
+        self.assertEqual(self.history("leaves.md"), ["work/leaves.md"])
+        self.assertEqual(self.history("work-2/c.md"), ["work-2/c.md"])
 
 
 if __name__ == "__main__":

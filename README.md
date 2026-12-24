@@ -317,7 +317,7 @@ half of the window.
 | move | `dd`, then `p` where it should go. `>>` and `<<` move it in or out of a folder |
 | copy | `yy` and `p`, then change the name |
 | create | `o` and a name. End it with `/` for a folder |
-| delete | `dd`. It goes to the trash |
+| delete | `dd`. It goes to the trash, and its history is deleted for good |
 | drop the changes | `:e!` |
 
 `/` also finds what is in closed folders, and opens those from the second letter on.

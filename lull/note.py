@@ -137,6 +137,11 @@ class Note:
         self.base, self.asides = base, list(asides)
         self._on_modified(self)
 
+    def forget_versions(self):
+        """Its history was deleted. The numbers start again, so those that are known here
+        would mean other versions."""
+        self.set_unwritten(None, [one._replace(base=None) for one in self.asides])
+
     def set_apart(self):
         """The text is not on disk, though nothing was changed here."""
         self._apart = True

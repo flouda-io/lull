@@ -27,7 +27,7 @@ from lull.explorer import Explorer
 from lull.files import fingerprint, note_path, read, short, write
 from lull.history import History, Place
 from lull.history_tab import HistoryTab
-from lull.image_moves import ImageMoves, correct
+from lull.image_moves import ImageMoves, correct, goes
 from lull.image_paste import ImagePaste
 from lull.links import LinkSuggestions, linked_path
 from lull.note import Note
@@ -383,6 +383,8 @@ class Window(Adw.ApplicationWindow):
         self.edited.relocate(relocate)
         for note in self.open_notes:
             if note.path:
+                if goes(note.path, changes):
+                    note.forget_versions()
                 note.path = relocate(note.path)
                 if not note.path.exists():
                     note.seen = None  # deleted in the file list, so that is no news
@@ -886,10 +888,7 @@ class Window(Adw.ApplicationWindow):
             count = len(versions.load().versions)
             if sure:
                 versions.clear()
-                # The numbers start again, so these would mean other versions.
-                note = self.note
-                asides = [aside._replace(base=None) for aside in note.asides]
-                note.set_unwritten(None, asides)
+                self.note.forget_versions()
         except Damaged as aside:
             self.say(
                 f"it was damaged, and is now in {aside} (:clear-history! deletes it)"

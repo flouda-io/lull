@@ -48,6 +48,14 @@ class Profile:
         """The place for what belongs to a note with a name."""
         return self._mirror(path.parent) / OURS / "notes" / path.name
 
+    def known_notes(self, path):
+        """The notes that something is kept of, at this path or in that folder."""
+        known = [path] if self.note(path).is_dir() else []
+        for place in self._mirror(path).rglob(f"{OURS}/notes/*"):
+            folder = Path("/") / place.parents[2].relative_to(self._root)
+            known.append(folder / place.name)
+        return known
+
     def vaults(self):
         """The folders that were opened as a vault, the last one first."""
         return [folder for folder in self._opened() if folder.is_dir()]

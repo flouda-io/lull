@@ -7,6 +7,7 @@ import time
 from gi.repository import GLib
 
 from lull.files import fingerprint, read, short
+from lull.image_moves import goes
 from lull.session_files import (
     Broken,
     InUse,
@@ -17,6 +18,7 @@ from lull.session_files import (
     Unsaved,
     VaultFiles,
 )
+from lull.versions import Versions
 
 SOON = 1  # seconds after the last change
 LATEST = 10  # seconds after the first one, for who never stops typing
@@ -306,8 +308,10 @@ class Session:
         return (self._profile.note(path) / "unsaved.md").exists()
 
     def files_moved(self, changes):
-        """Follow notes that got another name or place, before the window does. Returns
-        what went wrong, or ""."""
+        """Follow notes that got another name or place, before the window does, and
+        delete the history of those in the trash. Returns what went wrong, or ""."""
+        # First, because another note can get the name of one in the trash.
+        left = self._clear_trashed(changes)
         problem = ""
         try:
             self._profile.move(changes.moves)
@@ -323,4 +327,16 @@ class Session:
                 continue
             files.place = self._profile.note(new)
             self._notes[new] = files
-        return problem
+        return "; ".join(filter(None, (left, problem)))
+
+    def _clear_trashed(self, changes):
+        """Only the history. Unsaved text did not go to the trash with the file, so this
+        would be the last of it."""
+        try:
+            for path in changes.trash:
+                for note in self._profile.known_notes(path):
+                    if goes(note, changes):
+                        Versions(self._profile.note(note)).clear()
+        except OSError as error:
+            return f"some history was not deleted: {error.strerror}"
+        return ""
