@@ -148,7 +148,9 @@ is for the edits in between.
   note, which is created if needed.
 - [ ] Notes with `![]()`. To decide: show the whole note, or only a link to it? mdBook
   won't show a whole note that way, and it is a lot more work.
-- [ ] Warn when moving or renaming a note breaks links to it.
+- [ ] Correct the links to a note when it is moved or renamed, after asking. Warn about
+  those that can't be corrected.
+- [ ] Correct the links in a note without a name when the first `:w` puts it in a folder.
 
 ### Writing
 
@@ -171,7 +173,7 @@ These wait until the feature they belong to works.
 
 - [x] **Images in unnamed notes** go into `attachments/` in the vault's root. The first
   save moves them next to the note, and corrects their paths in it.
-- [ ] **Moving a note to another folder** must not break its images.
+- [x] **Moving a note to another folder** must not break its images.
 
 ## Not planned
 

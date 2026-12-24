@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lull.file_changes import apply, find_changes
+from lull.file_changes import Changes, apply, find_changes
 from lull.image_moves import ImageMoves, correct, follow
 
 
@@ -153,6 +153,18 @@ class Follow(unittest.TestCase):
         self.edit(self.HOME, self.WORK, ("plan.md", "work/plan.md"))
         text = "![](work/attachments/a.png) ![](images/b.png)"
         self.assertEqual(self.text("plan.md"), text)
+
+    def test_out_of_a_folder_that_goes_to_the_trash(self):
+        changes = Changes(
+            [(self.root / "work/plan.md", self.root / "plan.md")],
+            [],
+            [self.root / "work"],
+            [],
+            {},
+        )
+        image = "attachments/a.png"
+        moves, _ = follow(self.root, changes, {})
+        self.assertEqual(moves, [(self.root / "work" / image, self.root / image)])
 
     def test_move_and_copy_at_once(self):
         lines = (("plan.md", "work/plan.md"), ("copy.md", "work/plan.md"))

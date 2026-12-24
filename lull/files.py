@@ -5,6 +5,7 @@ import hashlib
 import os
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 MOST_SEARCHED = 20000  # files, to stay quick when the folder is huge
 
@@ -21,6 +22,12 @@ def note_path(folder, name):
     if has_ending(path.name) or path.exists():
         return path
     return path.with_name(f"{path.name}.md")
+
+
+def quoted(name):
+    """As the address in a link: without spaces or brackets. Other letters stay easy to
+    read."""
+    return re.sub(r"[\s()<>%#\\:]", lambda sign: quote(sign[0]), name)
 
 
 def read(path):

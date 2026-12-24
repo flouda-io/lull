@@ -5,9 +5,9 @@ import os
 import re
 import time
 from functools import lru_cache
-from urllib.parse import quote, unquote
+from urllib.parse import unquote
 
-from lull.files import find_notes, note_path, read
+from lull.files import find_notes, note_path, quoted, read
 from lull.markdown_spans import parse
 from lull.preview import anchors
 from lull.suggestions import Source, Suggestion
@@ -81,10 +81,7 @@ class LinkSuggestions:
         root = self._window.folder
         inside = path.relative_to(root) if root in path.parents else path
         folder = "" if path.parent == root else str(inside.parent)
-        # An address has no spaces or brackets. Other letters stay easy to read.
-        address = re.sub(
-            r"[\s()<>%#\\]", lambda sign: quote(sign[0]), os.path.relpath(path, here)
-        )
+        address = quoted(os.path.relpath(path, here))
         names = path.stem, str(inside), str(inside.with_suffix(""))
         return Suggestion(path.name, address, folder, names=names)
 

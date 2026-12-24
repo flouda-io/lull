@@ -247,6 +247,14 @@ When a note goes to another folder, the images you pasted into it move along, un
 another note shows them too. Lull corrects the paths of all others in the note, and lists
 that in the question.
 
+If links would break, the question says how many Lull can correct, and in which notes: `y`
+makes the changes and corrects them, `n` makes the changes and leaves the links alone, and
+`Esc` cancels everything. Links to what goes to the trash can't be corrected, so there it
+only warns you. Corrected notes keep their earlier version in the history.
+
+In a note without a name, links and images start in the vault's root. If the first
+`:w name` puts it in another folder, Lull corrects them without asking.
+
 `Enter` on a note opens it and leaves you in the panel. `Ctrl+H` goes to the note, and
 the panel stays open until you close it with `\`. Drag its left edge to resize it, up to
 half of the window.
@@ -316,6 +324,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `table_layout.py` | lines up tables |
 | `table_widths.py` | how wide each column of a table gets |
 | `table_cells.py` | cells that have to be drawn, because a column before the last one wraps |
+| `broken_links.py` | finds links that a change in the Files tab would break, and their new addresses |
 | `image_moves.py` | takes images along when a note gets its name or moves |
 | `image_paste.py` | saves a pasted image, and writes its line |
 | `images.py` | finds and loads images, and makes room for them |

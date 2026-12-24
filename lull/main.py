@@ -17,6 +17,7 @@ gi.require_version("GtkSource", "5")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from lull.bottom_line import BottomLine
+from lull.broken_links import name_links
 from lull.colors import read_looks
 from lull.commands import note_commands
 from lull.completions import complete
@@ -383,9 +384,9 @@ class Window(Adw.ApplicationWindow):
         self._session.touch()
         return problem
 
-    def correct_images(self, fixes):
-        """Notes went to another folder, and their images did not. fixes has the new
-        addresses of each note. Returns what went wrong, or ""."""
+    def correct_addresses(self, fixes):
+        """Notes or what they link to went somewhere else. fixes has the new addresses of
+        each note's links and images. Returns what went wrong, or ""."""
         missed = []
         for path, addresses in fixes.items():
             note = self.find_note(path)
@@ -407,7 +408,7 @@ class Window(Adw.ApplicationWindow):
                     note.follow_file(partial(correct, addresses=addresses), new)
             except (OSError, UnicodeDecodeError):
                 missed.append(path.name)
-        return f"image paths not corrected: {', '.join(missed)}" if missed else ""
+        return f"links not corrected in {', '.join(missed)}" if missed else ""
 
     def files_added(self):
         """Lull made a new file, which may be in sight in the panel."""
@@ -812,7 +813,7 @@ class Window(Adw.ApplicationWindow):
         if note.path is None:
             others = [other.text for other in self.open_notes if other is not note]
             images = ImageMoves(text, self.folder, path.parent, others)
-            text = images.text
+            text = name_links(images.text, self.folder, path, images.moves)
         try:
             there = read(path)
             if not force and there is not None and fingerprint(there) != known:
@@ -854,7 +855,7 @@ class Window(Adw.ApplicationWindow):
         if text == note.text:
             note.saved(data)
         else:
-            note.take(text, data)  # the paths of its images are different now
+            note.take(text, data)  # its links and images have other paths now
         self._show_path()
         self._panel.refresh()
         self.say((f"saved: {path.name}" if name else "saved") + history)

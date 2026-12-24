@@ -74,6 +74,15 @@ class Image(NamedTuple):
     target: str
 
 
+class Address(NamedTuple):
+    """Where the address of a link or an image is written, with any <> around it."""
+
+    start: int
+    end: int
+    target: str
+    image: bool
+
+
 class Line(NamedTuple):
     text: str
     spans: tuple[Span, ...]
@@ -84,6 +93,7 @@ class Line(NamedTuple):
     table: Row | None
     bars: tuple[str, ...]  # the color of each quote around this line, outermost first
     image: Image | None = None
+    addresses: tuple[Address, ...] = ()  # in the order they are written
 
 
 _BLOCKS = Grammar(
@@ -181,6 +191,7 @@ def parse(text, highlight):
     ordered = {}  # the markers of each numbered list
     rows = [None for _ in raw_lines]
     images = [None for _ in raw_lines]
+    addresses = [[] for _ in raw_lines]
     bars = [[] for _ in raw_lines]
     tables = []  # the first and last line of each table
     row_starts = {}  # where a table row starts, in bytes
@@ -254,6 +265,12 @@ def parse(text, highlight):
                 Link(characters(row, first), characters(row, last), target, label)
             )
 
+    def add_address(node, image):
+        start, end = node_range(node).start_point, node_range(node).end_point
+        if start.row == end.row:
+            place = characters(start.row, start.column), characters(end.row, end.column)
+            addresses[start.row].append(Address(*place, node_text(node), image))
+
     def add_image(where, target):
         row = where.start_point.row
         first, last = where.start_point.column, where.end_point.column
@@ -287,8 +304,10 @@ def parse(text, highlight):
                 node = found["target_link"]
                 label = node_text(node).rpartition("](")[0].removeprefix("[")
                 add_link(node_range(node), node_text(found["target"]), label)
+                add_address(found["target"], image=False)
             elif "image" in found:
                 add_image(node_range(found["image"]), node_text(found["image_target"]))
+                add_address(found["image_target"], image=True)
             elif "autolink" in found:
                 where = node_range(found["autolink"])
                 add("link_text", where.start_point, where.end_point)
@@ -297,22 +316,22 @@ def parse(text, highlight):
                 for name, node in found.items():
                     where = node_range(node)
                     styles.append((name, where.start_point, where.end_point))
-        addresses = add_addresses(ranges, taken)
+        plain = add_addresses(ranges, taken)
         for name, start, end in styles:
             # A _ or * in an address is part of it, and does not make text italic.
-            if not within(start, addresses):
+            if not within(start, plain):
                 add(name, start, end)
 
     def add_addresses(ranges, taken):
         """Style plain addresses as links, and return where they are."""
-        addresses = []
+        plain = []
         for part in ranges:
             for row, first, last in pieces(part.start_point, part.end_point):
                 for start, end in find_addresses(raw_lines[row], first, last):
                     where = Point(row, start), Point(row, end)
                     if within(where[0], taken):
                         continue
-                    addresses.append(where)
+                    plain.append(where)
                     add("link_text", *where)
                     target = raw_lines[row][start:end].decode()
                     if target[:4].lower() == "www.":
@@ -320,7 +339,7 @@ def parse(text, highlight):
                     links[row].append(
                         Link(characters(row, start), characters(row, end), target, "")
                     )
-        return addresses
+        return plain
 
     def within(point, places):
         point = point.row, point.column
@@ -493,6 +512,7 @@ def parse(text, highlight):
                 rows[row],
                 tuple(bars[row]),
                 images[row],
+                tuple(sorted(addresses[row])),
             )
         )
     return result

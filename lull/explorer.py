@@ -3,10 +3,12 @@
 like it."""
 
 import os
+from functools import partial
 from pathlib import Path
 
 from gi.repository import Gdk, Gio, GLib
 
+from lull.broken_links import describe, find_broken
 from lull.file_changes import INDENT, Problem, apply, find_changes
 from lull.files import MOST_SEARCHED
 from lull.image_moves import follow
@@ -32,8 +34,8 @@ COMMANDS = (
 
 class Explorer(ListTab):
     """window has what the explorer needs from it: say, show_status, open_note,
-    note_path, open_notes, start_note, files_moved, correct_images, close_panel, quit and
-    quit_anyway."""
+    note_path, open_notes, start_note, files_moved, correct_addresses, close_panel,
+    quit and quit_anyway."""
 
     name = "Files"
 
@@ -391,12 +393,28 @@ class Explorer(ListTab):
         if len(lines) > MOST_CHANGES:
             more = len(lines) - MOST_CHANGES
             lines = [*lines[:MOST_CHANGES], f"and {more} more"]
+        broken = find_broken(self.root, changes, texts, images.fixes)
+        if broken.fixes or broken.lost:
+            lines.append("")
+        if broken.fixes:
+            lines.append(describe("correct", broken.fixable, self.root))
+        if broken.lost:
+            lines.append(describe("this breaks", broken.lost, self.root))
         self._question.set_label("\n".join(lines))
         self._question.set_visible(True)
-        apply_them = {"y": lambda: self._apply(changes, close_after, images.fixes)}
-        self._ask("apply these changes? y / n", apply_them)
+        without = partial(self._apply, changes, close_after, images.fixes)
+        if not broken.fixes:
+            self._ask("apply these changes? y / n", {"y": without})
+            return
+        fixes = {
+            path: images.fixes.get(path, {}) | broken.fixes.get(path, {})
+            for path in images.fixes.keys() | broken.fixes.keys()
+        }
+        answers = {"y": partial(self._apply, changes, close_after, fixes), "n": without}
+        prompt = "apply these changes? y yes, n without correcting links, Esc cancel"
+        self._ask(prompt, answers)
 
-    def _apply(self, changes, close_after, image_fixes=None):
+    def _apply(self, changes, close_after, fixes=None):
         try:
             apply(self.root, changes, _trash)
         except OSError as error:
@@ -404,7 +422,7 @@ class Explorer(ListTab):
             return
         self._open = {changes.relocate(path) for path in self._open}
         problem = self._window.files_moved(changes)
-        problem = self._window.correct_images(image_fixes or {}) or problem
+        problem = self._window.correct_addresses(fixes or {}) or problem
         self._load(changes.targets.get(self._row()))
         self._window.say(problem or "done")
         if close_after:
