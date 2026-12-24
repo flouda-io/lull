@@ -54,6 +54,16 @@ class Profiles(unittest.TestCase):
             self.profile.vault(self.notes).parent, self.profile.vault(work).parents
         )
 
+    def test_the_last_vault(self):
+        self.assertIsNone(self.profile.last_vault())
+        one, two = self.notes / "one", self.notes / "two"
+        self.open_vault(one, 1)
+        self.open_vault(two, 2)
+        self.assertEqual(self.profile.last_vault(), two)
+        two.rmdir()
+        self.assertIsNone(self.profile.last_vault())  # and not one
+        self.assertEqual(self.profile.vaults(), [one])
+
     def test_folders_that_are_no_vault(self):
         self.know(self.notes / "plan.md", "text")
         self.open_vault(self.root / "gone", 1)

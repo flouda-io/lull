@@ -226,11 +226,11 @@ class Session:
                     unsaved.add(note.path)
                 elif changed:
                     lost.append(note)
-            elif note.blank or note in dropped:
-                continue
+            elif note.blank or not changed:
+                continue  # such as what :help shows, as long as it was not edited
             else:
                 texts[note.id] = note.text
-                if changed and not self._vault:
+                if not self._vault:
                     lost.append(note)
             mode = note.preview.mode
             notes.append(StoredNote(note.id, note.path, note.cursor_offset, mode))

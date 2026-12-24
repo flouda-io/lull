@@ -50,6 +50,15 @@ class Profile:
 
     def vaults(self):
         """The folders that were opened as a vault, the last one first."""
+        return [folder for folder in self._opened() if folder.is_dir()]
+
+    def last_vault(self):
+        """The one that was opened last, or None if there is none or it is gone."""
+        last = next(iter(self._opened()), None)
+        return last if last and last.is_dir() else None
+
+    def _opened(self):
+        """Also those that are gone by now."""
         found = []
         for place, folders, _ in os.walk(self._root):
             if OURS not in folders:
@@ -60,9 +69,7 @@ class Profile:
                 opened = (Path(place) / OURS / "lock").stat().st_mtime_ns
             except OSError:
                 continue  # only notes are known there
-            folder = Path("/") / Path(place).relative_to(self._root)
-            if folder.is_dir():
-                found.append((opened, folder))
+            found.append((opened, Path("/") / Path(place).relative_to(self._root)))
         return [folder for _, folder in sorted(found, reverse=True)]
 
     def move(self, moves):

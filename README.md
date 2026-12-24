@@ -48,10 +48,28 @@ ln -s "$PWD/bin/lull" ~/.local/bin/lull
 | `lull` | the current folder, as you left it |
 | `lull ~/notes` | that folder, as you left it. The first time, a new note |
 | `lull ideas.md` | that note, or a new one with that name, in the session of its folder |
+| `lull --last` | the folder you opened last. If there is none or it is gone, your home folder |
 | `lull --profile work` | the same, but with sessions and unsaved text of its own |
 
 You can leave out `.md`. Your `.md` files only change with `:w`, in the note or in the
 Files tab.
+
+To start Lull from your application launcher, add its entry and logo, also from the root of
+this repository:
+
+```bash
+mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps
+```
+
+```bash
+sed "s|^Exec=|Exec=$HOME/.local/bin/|" data/net.flouda.Lull.desktop >| ~/.local/share/applications/net.flouda.Lull.desktop
+```
+
+```bash
+ln -s "$PWD/data/net.flouda.Lull.svg" ~/.local/share/icons/hicolor/scalable/apps/
+```
+
+It runs `lull --last`.
 
 ## Keys
 
@@ -101,6 +119,7 @@ The usual vim keys work. These are worth knowing:
 | `:live` | how a note starts: source on the cursor's line only |
 | `:dim` | show all markdown syntax |
 | `:hide` | hide it again |
+| `:help` | open this text in a new note, to read, change or save |
 | `:noh` | clear the search highlights, like `Esc` |
 | `:retab` | turn the tabs in a note into 4 spaces each |
 | `:clear-history` | delete the old versions of this note. It asks for a `!` first |
@@ -371,6 +390,8 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `vault_search.py` | searches all notes, in small steps |
 | `line_origins.py` | remembers which file each of its lines stands for |
 | `file_changes.py` | turns the edited list into changes on disk |
+
+`data/` has the logo, and the entry for application launchers.
 
 Some parts have tests, which only touch a temporary folder:
 

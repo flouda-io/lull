@@ -166,6 +166,14 @@ is for the edits in between.
   the Redis table in 5.2 doesn't line up at all.
 - [x] Empty lines in a code block lose the block's background.
 
+### An application
+
+- [x] A logo, and an entry for application launchers.
+- [x] `lull --last` goes on in the folder that was opened last. The launcher runs it.
+- [x] `:help` opens the README in a new note.
+- [ ] Open `.md` files from other programs, such as a file manager.
+- [ ] An Arch package.
+
 ## Later
 
 These wait until the feature they belong to works.

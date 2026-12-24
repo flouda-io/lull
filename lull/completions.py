@@ -31,6 +31,7 @@ COMMANDS = (
     Suggestion(
         "template name", "template ", "put a template in this note", goes_on=True
     ),
+    Suggestion("help", "help", "how Lull works, in a new note"),
     Suggestion("live", "live", "source on the cursor's line"),
     Suggestion("read-only", "read-only", "never the source"),
     Suggestion("source", "source", "only the source"),

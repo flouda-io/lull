@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Lull
+GenericName=Markdown Editor
+Comment=A calm markdown editor
+Exec=lull --last
+Icon=net.flouda.Lull
+Terminal=false
+StartupNotify=true
+Categories=Utility;TextEditor;
+Keywords=markdown;notes;vim;

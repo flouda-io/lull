@@ -3,8 +3,12 @@
 explorer.py the commands of the file list."""
 
 import re
+from pathlib import Path
 
+from lull.files import read
 from lull.templates import use_template
+
+HELP = Path(__file__).resolve().parent.parent / "README.md"
 
 
 def note_commands(window):
@@ -39,9 +43,29 @@ def note_commands(window):
         "clear-history": lambda _: window.clear_history(),
         "clear-history!": lambda _: window.clear_history(sure=True),
         "template": lambda name: use_template(window, name),
+        "help": lambda _: _help(window),
+        "h": lambda _: _help(window),
         "hjkl": lambda _: window.say("you know you can use `w`, right?"),
         "width": lambda typed: _set_line_length(window, typed),
     }
+
+
+def _help(window):
+    """Lull's README in a note without a name, to read, change or save."""
+    try:
+        text = (read(HELP) or b"").decode()
+    except (OSError, UnicodeDecodeError):
+        text = ""
+    if not text:
+        window.say(f"can't read {HELP}")
+        return
+    for note in window.open_notes:
+        if not note.path and note.text == text:
+            break  # it is open already
+    else:
+        note = window.new_note()
+        note.fill(text, None)
+    window.go_to_note(note)
 
 
 def _set_line_length(window, typed):
