@@ -166,6 +166,7 @@ class Source(NamedTuple):
     closing: str  # goes after the suggestion
     find: Callable[[re.Match], list[Suggestion]]  # gets the match of before
     goes_on: str = ""  # typing this takes the suggestion too, and goes on after it
+    matched: bool = False  # does find only give what matches, the closest first?
 
 
 class _Open(NamedTuple):
@@ -279,7 +280,9 @@ class Suggestions:
             typed = place["typed"]
             rest = source.after.match(after)
             rest = rest[0] if rest else ""
-            options = best(source.find(place), typed)
+            options = source.find(place)
+            if not source.matched:
+                options = best(options, typed)
             finished = rest == source.closing and [typed] == [o.text for o in options]
             if options and not finished:
                 offset = cursor.get_offset()

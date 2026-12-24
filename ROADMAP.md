@@ -146,15 +146,15 @@ is for the edits in between.
 - [x] Show images written as `![]()`.
 - [x] Paste images from the clipboard. They go into `attachments/` next to the open
   note, which is created if needed.
-- [ ] Notes with `![]()` show as a link, not as the whole note.
+- [x] Notes with `![]()` show as a link, not as the whole note.
 - [x] Correct the links to a note when it is moved or renamed, after asking. Warn about
   those that can't be corrected.
 - [x] Correct the links in a note without a name when the first `:w` puts it in a folder.
 
 ### Writing
 
-- [ ] Emoji such as `:sweat_smile:`, with suggestions that show the emoji. To decide:
-  put the emoji itself in the file, or keep the name? The emoji works everywhere.
+- [ ] Emoji such as `:sweat_smile:`, with suggestions that show the emoji. The emoji
+  itself goes into the file, because that works everywhere.
 - [ ] Templates from a `templates` folder in the vault.
 
 ### Rendering

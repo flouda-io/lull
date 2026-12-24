@@ -15,6 +15,8 @@ doesn't go in.
   website addresses work too. Lull suggests notes and headings while you type a link.
 - **Search** in all notes of the vault, as you type.
 - **Lists, checkboxes, quotes and callouts** such as `[!NOTE]`.
+- **Emoji:** type `:` and a name, such as `:tada` or `:sweat_smile`, and pick one from the
+  list. The emoji itself goes into the file, so other programs show it too.
 - **Notes** written as `![](plan.md)`, as a link to them.
 - **Images** from your disk, for a `![](picture.png)` with a line for itself. Lull never
   loads any from the web. Pasted ones go into `attachments/` next to the note. As
@@ -345,6 +347,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `pattern.py` | what a typed search means |
 | `typed_line.py` | the text and caret of those two lines |
 | `suggestions.py` | the list of suggestions |
+| `emoji.py` | what is suggested after a `:` |
 | `links.py` | where links lead, and what is suggested for them |
 | `files.py` | names, reading and writing of notes |
 | `panel.py` | the side panel: width, edge and tabs |

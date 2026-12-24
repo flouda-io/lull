@@ -6,6 +6,7 @@ import uuid
 
 from gi.repository import Adw, Gtk, GtkSource
 
+from lull.emoji import emoji_source
 from lull.files import fingerprint
 from lull.note_view import MARGIN, NoteView
 from lull.preview import LivePreview
@@ -87,7 +88,7 @@ class Note:
             overlay,
             suggestion_list,
             lambda: self.vim.inserting,
-            links.sources(self),
+            [*links.sources(self), emoji_source(self.preview.in_code)],
         )
         buffer.connect("modified-changed", lambda _: on_modified(self))
         buffer.connect("changed", lambda _: self._filling or on_edited(self))
