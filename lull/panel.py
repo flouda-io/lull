@@ -4,7 +4,7 @@
 It lies over the right side of the note, so that the text never moves for it.
 """
 
-from gi.repository import Graphene, Gtk, Pango
+from gi.repository import Graphene, Gtk
 
 from lull.note_view import MARGIN
 from lull.zoom import Zoom
@@ -14,9 +14,9 @@ EDGE = 8  # how close to the edge the mouse can drag it
 
 
 class Panel:
-    """A tab has a name, a widget, the text view in it, and like Vim: status, typing,
-    ready and handle_key. show() is for when it comes into sight, refresh() for
-    when notes or files changed meanwhile."""
+    """A tab has a name, an icon, a widget, the text view in it, and like Vim:
+    status, typing, ready and handle_key. show() is for when it comes into sight,
+    refresh() for when notes or files changed meanwhile."""
 
     def __init__(self):
         self.tab = None  # the one in sight
@@ -24,15 +24,16 @@ class Panel:
         self._grabbed_at = 0  # how far from the edge the mouse holds it
         self.zoom = Zoom("explorer", 1)
         self._tabs = []
-        self._labels = []  # the names of the tabs, in a row at the top
+        self._icons = []  # of the tabs, in a row at the top
         self._stack = Gtk.Stack(vexpand=True)
-        self._names = Gtk.Box(spacing=12, margin_start=MARGIN, margin_end=MARGIN)
-        self.zoom.add(self._names)
+        self._row = Gtk.Box(spacing=8, margin_start=MARGIN, margin_end=MARGIN)
+        self._row.add_css_class("tabs")
+        self.zoom.add(self._row)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        # In there, the names give way when the panel gets too narrow for them.
-        names = Gtk.ScrolledWindow(child=self._names)
-        names.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
-        content.append(names)
+        # In there, big icons can't keep the panel from getting narrow.
+        row = Gtk.ScrolledWindow(child=self._row)
+        row.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
+        content.append(row)
         content.append(self._stack)
         content.add_css_class("view")
         self.widget = Gtk.Overlay(
@@ -56,20 +57,20 @@ class Panel:
         self._tabs.append(tab)
         self._stack.add_child(tab.widget)
         self.zoom.add(tab.view)
-        label = Gtk.Label(label=tab.name, ellipsize=Pango.EllipsizeMode.END)
-        label.set_cursor_from_name("pointer")
+        icon = Gtk.Image(icon_name=tab.icon, tooltip_text=tab.name)
+        icon.set_cursor_from_name("pointer")
         click = Gtk.GestureClick()
         click.connect("pressed", lambda *_: self.show(tab))
-        label.add_controller(click)
-        self._labels.append(label)
-        self._names.append(label)
+        icon.add_controller(click)
+        self._icons.append(icon)
+        self._row.append(icon)
         self._bring_up(self.tab or tab)
 
     def _bring_up(self, tab):
         self.tab = tab
         self._stack.set_visible_child(tab.widget)
-        for label, one in zip(self._labels, self._tabs, strict=True):
-            label.set_css_classes(["accent"] if one is tab else ["dim-label"])
+        for icon, one in zip(self._icons, self._tabs, strict=True):
+            icon.set_css_classes(["accent"] if one is tab else ["dim-label"])
 
     def step(self, by):
         """Go to the next tab, or with -1 to the one before."""

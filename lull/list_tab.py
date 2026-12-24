@@ -75,7 +75,7 @@ class ListTab:
     ):
         """For a list that is not edited. commands and suggested are for more than what
         all of them have. window has start_note, save_all, close_panel,
-        quit and quit_anyway for this."""
+        show_files, quit and quit_anyway for this."""
         window = self._window
         return Vim(
             self.view,
@@ -100,7 +100,7 @@ class ListTab:
             forward=lambda: False,
             suggestion_list=suggestion_list,
             complete=lambda typed: best((*suggested, *COMMANDS), typed, anywhere=False),
-            mappings={"\\": window.close_panel},
+            mappings={"\\": window.close_panel, "-": window.show_files},
         )
 
     @property

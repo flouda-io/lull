@@ -31,6 +31,7 @@ class HistoryTab(ListTab):
     ListTab._read_only_vim needs."""
 
     name = "History"
+    icon = "edit-undo-symbolic"
 
     def __init__(self, window, looks, suggestion_list):
         super().__init__(window, looks)

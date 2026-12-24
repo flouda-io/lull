@@ -72,6 +72,7 @@ The usual vim keys work. These are worth knowing:
 | `Ctrl+Shift+V` | paste the clipboard, also while typing |
 | `Ctrl+^` or `Ctrl+6` | go to the note you were in before, and back |
 | `\` | open the panel, or go to it. In the panel: close it |
+| `-` | open the panel with the files, or go there from another tab |
 | `Ctrl+\` | open the panel with the open notes |
 | `Ctrl+/` | search all notes in the vault |
 | `Ctrl+Shift+R` | list the notes you edited last in this vault |
@@ -148,7 +149,8 @@ and press `d`. A note without a name is listed by its first line.
 `Ctrl+Shift+R` lists the notes you edited last in this vault, up to 100, also the closed
 ones. Here `dd` only takes a note off the list, until you edit it again.
 
-The panel shows its tabs at the top. `Tab` and `Shift+Tab` go through them.
+The icons at the top of the panel are its tabs: files, open notes, search, recent notes
+and history. `Tab` and `Shift+Tab` go through them, and the mouse shows their names.
 
 When another program changes the file of an open note, the note follows, and the cursor
 stays on its line. `u` brings the old text back. With unsaved changes, your text stays and

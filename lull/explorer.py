@@ -38,6 +38,7 @@ class Explorer(ListTab):
     quit and quit_anyway."""
 
     name = "Files"
+    icon = "folder-symbolic"
 
     def __init__(self, window, root, looks, suggestion_list):
         super().__init__(window, looks)

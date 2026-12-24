@@ -8,6 +8,7 @@ class OpenNotes(NoteList):
     """window also has open_notes, go_to_note, close_note and save_note."""
 
     name = "Open"
+    icon = "text-x-generic-symbolic"
     refusal = "not here: Enter goes to a note, dd closes it"
 
     def _find_items(self):

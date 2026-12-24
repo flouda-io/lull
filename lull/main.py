@@ -53,6 +53,7 @@ APP_ID = "net.flouda.Lull"
 CSS = """
 .status { margin: 6px 12px; }
 .side { border-left: 1px solid alpha(currentColor, 0.1); }
+.tabs image { -gtk-icon-size: 1.2em; padding: 4px 2px; }
 /* note_view.py draws it instead. */
 .note text selection, .explorer text selection { background: transparent; color: transparent; }
 .suggestions {
@@ -142,7 +143,7 @@ class Window(Adw.ApplicationWindow):
             "refuse": self.refuse_edit,
             "suggestion_list": command_list,
             "complete": lambda typed: complete(typed, self.folder, profile.vaults),
-            "mappings": {"\\": self._panel.show},
+            "mappings": {"\\": self._panel.show, "-": self.show_files},
             "memory": self.memory,
             "older": self._undo.older,
             "newer": self._undo.newer,
@@ -346,6 +347,10 @@ class Window(Adw.ApplicationWindow):
     def _focus_note(self):
         self.peek(None)  # or the keyboard would go to something that is not in sight
         self.note.view.grab_focus()
+
+    def show_files(self):
+        """Open the panel at the Files tab, or go there."""
+        self._panel.show(self._files)
 
     def close_panel(self):
         self._focus_note()

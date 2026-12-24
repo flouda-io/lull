@@ -22,6 +22,7 @@ class SearchTab(ListTab):
     go on there."""
 
     name = "Search"
+    icon = "system-search-symbolic"
 
     def __init__(self, window, looks, suggestion_list, memory):
         super().__init__(window, looks)

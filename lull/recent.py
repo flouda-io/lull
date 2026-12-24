@@ -8,6 +8,7 @@ class Recent(NoteList):
     """window also has open_notes, edited, bring_up and forget_edited."""
 
     name = "Recent"
+    icon = "document-open-recent-symbolic"
     refusal = "not here: Enter opens a note, dd takes it off this list"
 
     def _find_items(self):
