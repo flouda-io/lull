@@ -12,8 +12,8 @@ from lull.markdown_spans import parse
 from lull.preview import anchors
 from lull.suggestions import Source, Suggestion
 
-# A link that is being typed, up to its address. ![ is an image, not a link.
-LINK = r"(?<!!)\[(?:[^\[\]]|\[[^\[\]]*\])*\]\("
+# A link that is being typed, up to its address. ![ counts too: it can show a note.
+LINK = r"\[(?:[^\[\]]|\[[^\[\]]*\])*\]\("
 TO_NOTE = re.compile(LINK + r"(?P<typed>[^()#]*)$")
 TO_HEADING = re.compile(LINK + r"(?P<note>[^()#]*)#(?P<typed>[^()]*)$")
 # What is there already after the cursor. A heading after the note's name stays.

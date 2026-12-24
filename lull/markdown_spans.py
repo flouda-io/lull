@@ -175,6 +175,9 @@ _INLINE = Grammar(
 # An address in one of these is part of it, not a link of its own.
 _NO_ADDRESSES = {"code", "link", "target_link", "autolink", "dim"}
 
+# ![](plan.md) is a note, not an image. It shows as a link.
+_NOTE = re.compile(r"[^#]*\.md(#.*)?", re.IGNORECASE)
+
 # These style whole lines, from the first column through the line break.
 _WHOLE_LINES = {"code_block", "quote"}
 
@@ -280,8 +283,28 @@ def parse(text, highlight):
         if not raw[:first].strip(b" \t>") and not raw[last:].strip():
             images[row] = Image(characters(row, first), characters(row, last), target)
 
+    def add_shown_note(image, address):
+        """Style ![text](plan.md) as a link. Without a text, its address shows."""
+        row, first = image.start_point.row, image.start_point.column
+        last = image.end_point.column
+        begin, end = address.start_point.column, address.end_point.column
+        label = first + 2, raw_lines[row].rindex(b"](", first, begin)
+        if label[0] < label[1]:
+            add("target", Point(row, label[1] + 1), Point(row, last))
+        else:
+            label = begin, end
+            if raw_lines[row][begin:end].startswith(b"<"):
+                label = begin + 1, end - 1
+        add("mark", Point(row, first), Point(row, label[0]))
+        add("mark", Point(row, label[1]), Point(row, last))
+        add("link_text", Point(row, label[0]), Point(row, label[1]))
+        text = raw_lines[row][label[0] : label[1]].decode()
+        target = raw_lines[row][begin:end].decode().strip("<>")
+        add_link(image, target, text)
+
     def add_inline(ranges):
         styles, taken = [], []  # taken is where no address can start
+        notes = set()  # where a ![](plan.md) starts
         # The nodes are gone after this loop, so keep only where they are.
         for found in _INLINE.matches(source, ranges):
             for name, node in found.items():
@@ -306,8 +329,16 @@ def parse(text, highlight):
                 add_link(node_range(node), node_text(found["target"]), label)
                 add_address(found["target"], image=False)
             elif "image" in found:
-                add_image(node_range(found["image"]), node_text(found["image_target"]))
-                add_address(found["image_target"], image=True)
+                where, target = node_range(found["image"]), found["image_target"]
+                start = where.start_point
+                one_line = start.row == where.end_point.row
+                is_note = one_line and _NOTE.fullmatch(node_text(target))
+                if is_note:
+                    notes.add((start.row, start.column))
+                    add_shown_note(where, node_range(target))
+                else:
+                    add_image(where, node_text(target))
+                add_address(target, image=not is_note)
             elif "autolink" in found:
                 where = node_range(found["autolink"])
                 add("link_text", where.start_point, where.end_point)
@@ -318,6 +349,8 @@ def parse(text, highlight):
                     styles.append((name, where.start_point, where.end_point))
         plain = add_addresses(ranges, taken)
         for name, start, end in styles:
+            if name == "dim" and (start.row, start.column) in notes:
+                continue
             # A _ or * in an address is part of it, and does not make text italic.
             if not within(start, plain):
                 add(name, start, end)

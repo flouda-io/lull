@@ -15,6 +15,7 @@ doesn't go in.
   website addresses work too. Lull suggests notes and headings while you type a link.
 - **Search** in all notes of the vault, as you type.
 - **Lists, checkboxes, quotes and callouts** such as `[!NOTE]`.
+- **Notes** written as `![](plan.md)`, as a link to them.
 - **Images** from your disk, for a `![](picture.png)` with a line for itself. Lull never
   loads any from the web. Pasted ones go into `attachments/` next to the note. As
   long as it has no name, that is in the vault's root, and the first `:w` moves them.

@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tries which lines show an image. Run it with
+"""Tries which lines show an image, and which show a note as a link. Run it with
 python -m unittest tests/test_images.py"""
 
 import unittest
 
-from lull.markdown_spans import Image, parse
+from lull.markdown_spans import Image, Link, parse
 
 
 def images(text):
@@ -35,6 +35,38 @@ class Images(unittest.TestCase):
             "`![](a.png)`",
         ):
             self.assertEqual(images(text), [None])
+
+
+class Notes(unittest.TestCase):
+    """![](plan.md) shows as a link."""
+
+    def shown(self, text):
+        (line,) = parse(text, lambda _language, _code: ())
+        self.assertIsNone(line.image)
+        self.assertNotIn("dim", [span.kind for span in line.spans])
+        hidden = {
+            column
+            for span in line.spans
+            if span.kind == "mark"
+            for column in range(span.start, span.end)
+        }
+        left = "".join(sign for i, sign in enumerate(text) if i not in hidden)
+        return left, line.links
+
+    def test_its_text(self):
+        link = Link(3, 24, "work/plan.md#x", "Pé")
+        self.assertEqual(self.shown("é: ![Pé](work/plan.md#x)"), ("é: Pé", (link,)))
+
+    def test_its_address_if_it_has_no_text(self):
+        link = Link(0, 12, "plan.md", "plan.md")
+        self.assertEqual(self.shown("![](plan.md)"), ("plan.md", (link,)))
+        self.assertEqual(self.shown("![](<my plan.md>)")[0], "my plan.md")
+        self.assertEqual(self.shown('![](plan.md "Title")')[0], "plan.md")
+
+    def test_not_an_image(self):
+        for target in ("a.png", "a.md.png", "a.png#b.md"):
+            (line,) = parse(f"![]({target})", lambda _language, _code: ())
+            self.assertEqual((line.image.target, line.links), (target, ()))
 
 
 if __name__ == "__main__":

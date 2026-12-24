@@ -146,19 +146,16 @@ is for the edits in between.
 - [x] Show images written as `![]()`.
 - [x] Paste images from the clipboard. They go into `attachments/` next to the open
   note, which is created if needed.
-- [ ] Notes with `![]()`. To decide: show the whole note, or only a link to it? mdBook
-  won't show a whole note that way, and it is a lot more work.
-- [ ] Correct the links to a note when it is moved or renamed, after asking. Warn about
+- [ ] Notes with `![]()` show as a link, not as the whole note.
+- [x] Correct the links to a note when it is moved or renamed, after asking. Warn about
   those that can't be corrected.
-- [ ] Correct the links in a note without a name when the first `:w` puts it in a folder.
+- [x] Correct the links in a note without a name when the first `:w` puts it in a folder.
 
 ### Writing
 
 - [ ] Emoji such as `:sweat_smile:`, with suggestions that show the emoji. To decide:
   put the emoji itself in the file, or keep the name? The emoji works everywhere.
 - [ ] Templates from a `templates` folder in the vault.
-- [ ] Macros. Recording has to happen before any other key handling, because Lull uses
-  some keys before the built-in vim sees them.
 
 ### Rendering
 
@@ -177,7 +174,7 @@ These wait until the feature they belong to works.
 
 ## Not planned
 
-Plugins, a graph view, ribbons, sync, a tab bar over the note, or a maze of settings.
+Plugins, macros, a graph view, ribbons, sync, a tab bar over the note, or a maze of settings.
 
 ## Someday
 
