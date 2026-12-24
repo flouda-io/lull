@@ -13,7 +13,7 @@ HELP = Path(__file__).resolve().parent.parent / "README.md"
 
 def note_commands(window):
     """Each gets what was typed after its name."""
-    save, edit, close = window.save_note, window.edit, window.quit
+    save, edit, close = window.save_note, window.edit, window.quit_note
     set_mode, hide_marks = window.set_mode, window.set_hide_marks
     return {
         "w": save,
@@ -25,13 +25,11 @@ def note_commands(window):
         "e": edit,
         "e!": lambda name: edit(name, force=True),
         "q": lambda _: close(),
-        "q!": lambda _: close(drop_this=True),
-        "bd": lambda _: window.close_note(),
-        "bd!": lambda _: window.close_note(force=True),
+        "q!": lambda _: close(force=True),
         "wa": lambda _: window.save_all(),
-        "wqa": lambda _: window.save_all() and close(),
-        "xa": lambda _: window.save_all() and close(),
-        "qa": lambda _: close(),
+        "wqa": lambda _: window.save_all() and window.quit(),
+        "xa": lambda _: window.save_all() and window.quit(),
+        "qa": lambda _: window.quit(),
         "qa!": lambda _: window.quit_anyway(),
         "live": lambda _: set_mode("live"),
         "read-only": lambda _: set_mode("read-only"),

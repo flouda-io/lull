@@ -100,9 +100,11 @@ The usual vim keys work. These are worth knowing:
 
 | Command | What it does |
 | --- | --- |
-| `:w` `:q` `:wq` | save this note, quit Lull, or both |
-| `:wa` `:wqa` | the same for all open notes that have a name |
-| `:bd` `:bd!` | close this note, or close it and drop its unsaved changes |
+| `:w` `:q` `:wq` | save this note, close it, or both |
+| `:q!` | close this note and drop its unsaved changes |
+| `:qa` | close Lull. All unsaved changes are still there next time |
+| `:qa!` | close Lull and drop all unsaved changes, and all notes without a name |
+| `:wa` `:wqa` | save all open notes that have a name, and also close Lull |
 | `:w name` | name a new note, or save a copy of this one |
 | `:w!` | save even if the file changed on disk or already exists |
 | `:new` | start an empty note. `:w name` names it |
@@ -112,8 +114,6 @@ The usual vim keys work. These are worth knowing:
 | `:e name` | open a note, or start a new one, in this vault |
 | `:e` | read this note from disk again |
 | `:e!` | the same, and drop unsaved changes |
-| `:q!` | quit and drop the unsaved changes in this note |
-| `:qa!` | quit and drop all unsaved changes, and all notes without a name |
 | `:read-only` | never show the source, and refuse edits |
 | `:source` | show nothing but the plain markdown text |
 | `:live` | how a note starts: source on the cursor's line only |
@@ -124,6 +124,8 @@ The usual vim keys work. These are worth knowing:
 | `:retab` | turn the tabs in a note into 4 spaces each |
 | `:clear-history` | delete the old versions of this note. It asks for a `!` first |
 | `:width 100` | make lines about 100 characters long. Normal is 120 |
+
+Closing the last note leaves you with an empty one. `:q` there closes Lull.
 
 The bottom line shows vim's mode, the note's path and the viewing mode. A dot after the
 path means unsaved changes. Click the viewing mode to go to the next one.

@@ -693,10 +693,11 @@ class Window(Adw.ApplicationWindow):
                 note.fill(*found)
 
     def close_note(self, note=None, force=False):
-        """:bd. The one used before it comes into sight."""
+        """The one used before it comes into sight."""
         note = note or self.note
-        if note.modified and not force:
-            self.say("unsaved changes: :w first, or :bd! to drop them")
+        if note.modified and not note.blank and not force:
+            save = ":wq" if note.path else ":wq name"
+            self.say(f"unsaved changes: {save} to save them, :q! to drop them")
             return
         if note is self.note:
             others = [one for one in self.open_notes if one is not note]
@@ -925,9 +926,17 @@ class Window(Adw.ApplicationWindow):
         self.say(f"saved: {len(unsaved)} notes" if len(unsaved) != 1 else "saved")
         return True
 
-    def quit(self, drop_this=False):
-        """:q, or :q! to drop the changes in this note. The session keeps the others."""
-        if self._may_close([self.note] if drop_this else []):
+    def quit_note(self, force=False):
+        """:q closes this note, and :q! drops its changes. When only an empty one is
+        left, there is nothing to close but Lull."""
+        if self.note.blank and len(self.open_notes) == 1:
+            self.quit()
+        else:
+            self.close_note(force=force)
+
+    def quit(self):
+        """:qa. The session keeps the unsaved changes."""
+        if self._may_close():
             self._leave()
 
     def quit_anyway(self):
@@ -943,7 +952,7 @@ class Window(Adw.ApplicationWindow):
     def _on_close(self, _window):
         return not self._leaving and not self._may_close()
 
-    def _may_close(self, dropped=(), switching=False):
+    def _may_close(self, switching=False):
         """If there are changes that would get lost, show them and say so. Normally the
         session keeps them all, except changes to the file list. switching is for when
         only the vault closes."""
@@ -951,18 +960,18 @@ class Window(Adw.ApplicationWindow):
             self._panel.show(self._files)
             self.say("unsaved changes here: :w to apply them, :e! to drop them")
             return False
-        notes = self._session.finish(dropped)
+        notes = self._session.finish()
         if notes:
             if self.note not in notes:
                 self.go_to_note(notes[0])
             self._focus_note()
-            drop = (":bd!", ":bd! in each") if switching else (":q!", ":qa!")
+            drop_all = ":q! in each" if switching else ":qa!"
             save = ":w to save" if self.note.path else ":w name to save"
             if len(notes) > 1:
                 count = f"{len(notes)} notes have unsaved changes"
-                self.say(f"{count}: :wa to save them, {drop[1]} to drop them")
+                self.say(f"{count}: :wa to save them, {drop_all} to drop them")
             else:
-                self.say(f"unsaved changes: {save}, {drop[0]} to drop them")
+                self.say(f"unsaved changes: {save}, :q! to drop them")
         return not notes
 
 

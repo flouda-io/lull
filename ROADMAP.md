@@ -72,7 +72,7 @@ One panel with tabs, closed by default. It replaces a tab bar and any popup.
 - [x] The Open tab, and `Ctrl+^` or `Ctrl+6`.
 - [x] Show the other open notes in the Files tab with their own color, and the dot for
   unsaved changes on each of them.
-- [x] `:bd` closes a note. `:wa`, `:qa` and `:wqa` cover all open notes.
+- [x] `:q` closes a note. `:wa`, `:qa` and `:wqa` cover all open notes.
 
 ## 3. Sessions
 
