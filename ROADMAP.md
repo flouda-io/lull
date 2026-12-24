@@ -173,7 +173,7 @@ is for the edits in between.
 - [x] `:help` opens the README in a new note.
 - [x] Open `.md` files from other programs, such as a file manager, in the vault they
   belong to. Lull never makes itself the default.
-- [ ] An Arch package.
+- [x] An Arch package.
 
 ## Later
 

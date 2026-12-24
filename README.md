@@ -31,7 +31,19 @@ doesn't go in.
 
 ## Running it
 
-Lull is developed on Arch Linux with Hyprland. Install what it needs:
+Lull is developed on Arch Linux with Hyprland. To install it as a package, with everything it
+needs, go to `packaging/` in this repository and run:
+
+```bash
+makepkg -fsi
+```
+
+That packages what is committed. Run it again to update Lull, and remove it with
+`sudo pacman -R lull`. Your notes, sessions and history always stay.
+
+### From the repository
+
+To work on Lull itself, run it without the package. Install what it needs:
 
 ```bash
 sudo pacman -S --needed python python-gobject gtk4 libadwaita gtksourceview5 tree-sitter tree-sitter-markdown
@@ -42,6 +54,8 @@ Put the `lull` command in your path, from the root of this repository:
 ```bash
 ln -s "$PWD/bin/lull" ~/.local/bin/lull
 ```
+
+### The command
 
 | Command | What it opens |
 | --- | --- |
@@ -55,8 +69,8 @@ ln -s "$PWD/bin/lull" ~/.local/bin/lull
 You can leave out `.md`. Your `.md` files only change with `:w`, in the note or in the
 Files tab.
 
-To start Lull from your application launcher, add its entry and logo, also from the root of
-this repository:
+The package also adds Lull to your application launcher. Without it, add the entry and logo
+from the root of this repository:
 
 ```bash
 mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps
@@ -70,8 +84,8 @@ sed "s|^Exec=|Exec=$HOME/.local/bin/|" data/net.flouda.Lull.desktop >| ~/.local/
 ln -s "$PWD/data/net.flouda.Lull.svg" ~/.local/share/icons/hicolor/scalable/apps/
 ```
 
-It runs `lull --last`, also with a note that you open from another program. Lull never makes
-itself the default for `.md` files. To do that yourself:
+The entry runs `lull --last`, also with a note that you open from another program. Lull never
+makes itself the default for `.md` files. To do that yourself:
 
 ```bash
 xdg-mime default net.flouda.Lull.desktop text/markdown
@@ -399,7 +413,8 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `line_origins.py` | remembers which file each of its lines stands for |
 | `file_changes.py` | turns the edited list into changes on disk |
 
-`data/` has the logo, and the entry for application launchers.
+`data/` has the logo and the entry for application launchers, and `packaging/` the Arch
+package.
 
 Some parts have tests, which only touch a temporary folder:
 

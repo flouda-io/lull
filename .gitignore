@@ -1,3 +1,6 @@
 # Private copy of real notes, for testing only
 /test-notes/
 __pycache__/
+# What makepkg leaves behind
+/packaging/*
+!/packaging/PKGBUILD
