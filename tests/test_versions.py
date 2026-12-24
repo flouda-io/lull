@@ -63,6 +63,18 @@ class History(unittest.TestCase):
         self.versions.record(b"e", base=99)  # there is no such version
         self.assertEqual(self.shape()[0][3:], [(4, 1), (5, 4)])
 
+    def test_text_that_was_never_written(self):
+        self.versions.record(b"one")
+        self.versions.record(b"two")
+        self.versions.record_unwritten(b"aside", 1)
+        self.versions.record_unwritten(b"another")
+        self.versions.record_unwritten(b"one")  # it is there already
+        tree = self.versions.load()
+        found = [(one.number, one.parent) for one in tree.versions]
+        self.assertEqual(found, [(1, None), (2, 1), (3, 1), (4, 2)])
+        self.assertEqual(tree.current, 2)
+        self.assertEqual(self.versions.text(tree.versions[2]), "aside")
+
     def test_the_oldest_go_first(self):
         with patch("lull.versions.MOST", 3):
             self.record("a", "b", "c", "d")

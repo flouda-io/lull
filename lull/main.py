@@ -36,6 +36,7 @@ from lull.open_notes import OpenNotes
 from lull.panel import Panel
 from lull.profile import DEFAULT, Profile, usable_name
 from lull.recent import Recent
+from lull.saving import NotSaved, keep, save
 from lull.search_tab import SearchTab
 from lull.session import Session
 from lull.session_files import StoredPanel
@@ -819,31 +820,19 @@ class Window(Adw.ApplicationWindow):
             others = [other.text for other in self.open_notes if other is not note]
             images = ImageMoves(text, self.folder, path.parent, others)
             text = name_links(images.text, self.folder, path, images.moves)
+        data = text.encode()
+        versions = Versions(self._profile.note(path))
+        # A copy under another name has nothing to do with these.
+        mine = note.path in (None, path)
+        base, asides = (note.base, note.asides) if mine else (None, [])
         try:
-            there = read(path)
-            if not force and there is not None and fingerprint(there) != known:
-                why = "already exists" if known is None else "changed on disk"
-                self.say(f"not saved: {path.name} {why} (:w! overwrites it)")
-                return False
-            data = text.encode()
-            history = ""
-            if there is not None and there != data:
-                when = path.stat().st_mtime
-                history = self.keep_version(path, there, when, original=True)
-            if images:
-                images.copy()
-            write(path, data)
-        except OSError as error:
-            if images:
-                images.undo()
-            self.say(f"not saved: {error.strerror}")
+            problem, asides = save(
+                path, data, versions, known, force, base, asides, images
+            )
+        except NotSaved as why:
+            self.say(f"not saved: {why}")
             return False
-        if there != data:
-            base = note.base if note.path in (None, path) else None
-            history = self.keep_version(path, data, base=base) or history
-        if images:
-            history = images.finish() or history
-        history = history and f", but {history}"
+        history = problem and f", but {problem}"
         if note.path not in (None, path):
             self._panel.refresh()
             self.say(f"copy saved: {path.name}{history}")
@@ -856,7 +845,7 @@ class Window(Adw.ApplicationWindow):
             self._history.rename(note)
         if named or note.modified:
             self.edited.add(note)  # maybe it was changed in an earlier session
-        note.base, note.asides = None, []
+        note.base, note.asides = None, asides
         if text == note.text:
             note.saved(data)
         else:
@@ -867,18 +856,9 @@ class Window(Adw.ApplicationWindow):
         return True
 
     def keep_version(self, path, data, when=None, original=False, base=None):
-        """For the history of a note, see Versions.record(). Returns what went wrong, or
-        "". That is no reason not to save the note."""
+        """For the history of a note, see saving.keep()."""
         versions = Versions(self._profile.note(path))
-        try:
-            try:
-                versions.record(data, when, original, base)
-            except Damaged as aside:
-                versions.record(data, when, original, base)
-                return f"its history was damaged, and is now in {aside}"
-        except OSError as error:
-            return f"this version is not in its history, {error.strerror}"
-        return ""
+        return keep(versions, data, when, original, base)
 
     def clear_history(self, sure=False):
         """:clear-history asks for the ! that deletes the versions of this note."""

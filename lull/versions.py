@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Keeps every version of a note that was written, as a tree. Each is a whole file of its
-own, compressed, so that one that got damaged can't break the others."""
+"""Keeps every version of a note that was written, as a tree, and text that would be gone
+after a save. Each is a whole file of its own, compressed, so that one that got damaged
+can't break the others."""
 
 import fcntl
 import gzip
@@ -74,19 +75,33 @@ class Versions:
                 # An earlier one was written again, so go on from there.
                 self._store(Tree(tree.versions, same[-1]))
                 return
+            first = original and not tree.versions
+            self._add(tree, data, when, base, number=0 if first else None)
+
+    def record_unwritten(self, data, base=None):
+        """Keep text that the file never had. It becomes a branch from base, or from the
+        current version, which stays the current one."""
+        with self._locked():
+            tree = self.load()
+            content = fingerprint(data)
+            if all(one.content != content for one in tree.versions):
+                self._add(tree, data, None, base, current=tree.current)
+
+    def _add(self, tree, data, when, base, number=None, current=None):
+        """Without current, the new version is the current one."""
+        if number is None:
             number = max((one.number for one in tree.versions), default=0) + 1
-            if original and not tree.versions:
-                number = 0
-            when = int(time.time() if when is None else when)
-            self._folder.mkdir(exist_ok=True)
-            write(self._file(number), gzip.compress(data, mtime=0))
-            known = any(one.number == base for one in tree.versions)
-            parent = base if known else tree.current
-            version = Version(number, parent, when, content)
-            tree, dropped = _shorten(Tree([*tree.versions, version], number))
-            self._store(tree)
-            for one in dropped:
-                self._file(one.number).unlink(missing_ok=True)
+        when = int(time.time() if when is None else when)
+        self._folder.mkdir(exist_ok=True)
+        write(self._file(number), gzip.compress(data, mtime=0))
+        known = any(one.number == base for one in tree.versions)
+        parent = base if known else tree.current
+        version = Version(number, parent, when, fingerprint(data))
+        current = number if current is None else current
+        tree, dropped = _shorten(Tree([*tree.versions, version], current))
+        self._store(tree)
+        for one in dropped:
+            self._file(one.number).unlink(missing_ok=True)
 
     def data(self, version):
         """What the file had then. Raises OSError too if it is damaged."""

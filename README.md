@@ -206,7 +206,7 @@ they wait in the History tab too.
 
 The version in the note has its own color, and the one in the file is normal text. If you
 had unsaved text, it waits at the top as "not written yet", also after closing Lull. `Enter`
-brings it back. The next `:w` drops it.
+brings it back. The next `:w` makes a version of it, as a branch of its own.
 
 ### Profiles
 
@@ -318,6 +318,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `note.py` | an open note: its text, view and vim |
 | `session.py` | brings back a vault's session and unsaved text, and says when to store them |
 | `session_files.py` | how those look on disk |
+| `saving.py` | writes a note, and what it replaces into the history |
 | `versions.py` | keeps every version of a note that was written |
 | `version_tree.py` | where the lines and dots of that tree go |
 | `profile.py` | where on disk they are |

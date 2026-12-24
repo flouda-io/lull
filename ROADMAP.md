@@ -134,7 +134,8 @@ is for the edits in between.
   out.
 - [x] Moving through it shows the note as it was in that version. `Enter` takes it, and
   leaving the tab brings the text back.
-- [x] Text that was not written yet is kept aside, at the top, until the next `:w`.
+- [x] Text that was not written yet is kept aside, at the top. The next `:w` makes a
+  version of it.
 - [x] When `u` has no edits left, it goes to the version before. `Ctrl+R` goes the other way,
   along the latest branch.
 
