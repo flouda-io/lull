@@ -66,12 +66,19 @@ class Typed(unittest.TestCase):
 class FromGtk(unittest.TestCase):
     """GTK could change its list."""
 
+    def test_no_skin_colors(self):
+        found = "".join(one.sign for one in all_emoji())
+        self.assertTrue(found)
+        self.assertEqual([sign for sign in "🏻🏼🏽🏾🏿\0" if sign in found], [])
+        self.assertTrue(all(one.sign for one in all_emoji()))
+
     def test_its_list(self):
         for typed, sign in (
             (":sweat_smile", "😅"),
             (":tada", "🎉"),
             (":+1", "👍"),
             (":rocket", "🚀"),
+            (":victory", "✌️"),
         ):
             self.assertEqual(find_emoji(all_emoji(), typed)[0].sign, sign)
 

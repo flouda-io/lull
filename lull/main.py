@@ -394,6 +394,7 @@ class Window(Adw.ApplicationWindow):
         """Notes or what they link to went somewhere else. fixes has the new addresses of
         each note's links and images. Returns what went wrong, or ""."""
         missed = []
+        problems = {}  # with the history, each once and in this order
         for path, addresses in fixes.items():
             note = self.find_note(path)
             try:
@@ -407,14 +408,19 @@ class Window(Adw.ApplicationWindow):
                     continue
                 new = correct(data.decode(), addresses).encode()
                 if new != data:
-                    self.keep_version(path, data, path.stat().st_mtime, original=True)
+                    when = path.stat().st_mtime
+                    problem = self.keep_version(path, data, when, original=True)
                     write(path, new)
-                    self.keep_version(path, new)
+                    problem = self.keep_version(path, new) or problem
+                    if problem:
+                        problems[f"{path.name}: {problem}"] = True
                 if note:
                     note.follow_file(partial(correct, addresses=addresses), new)
             except (OSError, UnicodeDecodeError):
                 missed.append(path.name)
-        return f"links not corrected in {', '.join(missed)}" if missed else ""
+        if missed:
+            problems[f"links not corrected in {', '.join(missed)}"] = True
+        return "; ".join(problems)
 
     def files_added(self):
         """Lull made a new file, which may be in sight in the panel."""
@@ -716,7 +722,7 @@ class Window(Adw.ApplicationWindow):
             return False
         target = link.target
         if re.match(r"(https?://|mailto:)", target, re.IGNORECASE):
-            Gtk.UriLauncher.new(target).launch(self, None, None)
+            Gtk.UriLauncher.new(target).launch(self, None, self._on_launched)
             return True
         if re.match(r"[a-z][a-z0-9+.-]*:", target, re.IGNORECASE):
             self.say(f"not opened: {target}")
@@ -738,6 +744,14 @@ class Window(Adw.ApplicationWindow):
             else:
                 self.note.show_offset(offset)
         return True
+
+    def _on_launched(self, launcher, result):
+        try:
+            launcher.launch_finish(result)
+        except GLib.Error as error:
+            # Closing the question which app to use is no problem.
+            if not error.matches(Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED):
+                self.say(f"can't open {launcher.get_uri()}: {error.message}")
 
     def _here(self):
         return Place(self.note.id, self.note.path, self.note.cursor_offset)

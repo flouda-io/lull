@@ -11,6 +11,8 @@ import os
 import re
 import time
 import uuid
+from contextlib import suppress
+from functools import partial
 from pathlib import Path
 
 DEFAULT = "default"
@@ -65,7 +67,28 @@ class Profile:
 
     def move(self, moves):
         """Follow files and folders that were moved, given as pairs of the old and the
-        new path, the deepest old ones first. Raises OSError."""
+        new path, the deepest old ones first. Raises OSError, after putting everything
+        back that it can."""
+        undo = []  # what takes back each step
+        try:
+            self._move(moves, undo)
+        except OSError:
+            for step in reversed(undo):
+                with suppress(OSError):  # the others may still work
+                    step()
+            raise
+
+    def _move(self, moves, undo):
+        def rename(old, new):
+            old.rename(new)
+            undo.append(partial(new.rename, old))
+
+        def make(folder):
+            for one in (*reversed(folder.parents), folder):
+                if not one.exists():
+                    one.mkdir(exist_ok=True)
+                    undo.append(one.rmdir)  # which only takes empty ones
+
         waiting = self._root / f".moving-{uuid.uuid4()}"
         arriving = []
         # Everything leaves first, because names can be swapped.
@@ -73,18 +96,19 @@ class Profile:
             find = self._mirror if target.is_dir() else self.note
             place = None
             if find(origin).exists():
-                waiting.mkdir(exist_ok=True)
-                place = find(origin).rename(waiting / str(number))
+                make(waiting)
+                place = waiting / str(number)
+                rename(find(origin), place)
             arriving.append((find(target), place))
         for target, place in sorted(arriving, key=lambda one: len(one[0].parts)):
             if target.exists():
                 # From something that was deleted. It is not about what is there now.
                 old = f"{target.name[:200]}.before-{time.time_ns()}"
-                target.rename(target.with_name(old))
+                rename(target, target.with_name(old))
             if place:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                place.rename(target)
-        if waiting.exists():
+                make(target.parent)
+                rename(place, target)
+        with suppress(OSError):  # it may not exist, and an empty one does no harm
             waiting.rmdir()
 
 

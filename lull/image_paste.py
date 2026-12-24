@@ -93,18 +93,26 @@ def _save(texture, folder, finish):
         data = texture.save_to_png_bytes().get_data()
         folder = folder / FOLDER
         folder.mkdir(parents=True, exist_ok=True)
-        path = new_path(folder, time.localtime())
-        write(path, data)
+        path = new_file(folder, time.localtime())
+        try:
+            write(path, data)
+        except OSError:
+            path.unlink(missing_ok=True)
+            raise
     except OSError as error:
         problem = error.strerror
     GLib.idle_add(finish, path, problem)
 
 
-def new_path(folder, now):
-    """Named after the time. A number follows if there is one from the same second."""
+def new_file(folder, now):
+    """Make an empty file, so that no other paste gets the same one. Named after the time.
+    A number follows if there is one from the same second."""
     name = time.strftime("pasted-image-%Y%m%d%H%M%S", now)
     path, count = folder / f"{name}.png", 1
-    while path.exists():
-        count += 1
-        path = folder / f"{name}-{count}.png"
-    return path
+    while True:
+        try:
+            path.touch(exist_ok=False)
+            return path
+        except FileExistsError:
+            count += 1
+            path = folder / f"{name}-{count}.png"

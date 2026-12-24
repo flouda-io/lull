@@ -422,10 +422,12 @@ class Explorer(ListTab):
             self._window.say(f"stopped: {error.strerror or error}")
             return
         self._open = {changes.relocate(path) for path in self._open}
-        problem = self._window.files_moved(changes)
-        problem = self._window.correct_addresses(fixes or {}) or problem
+        problems = [
+            self._window.files_moved(changes),
+            self._window.correct_addresses(fixes or {}),
+        ]
         self._load(changes.targets.get(self._row()))
-        self._window.say(problem or "done")
+        self._window.say("; ".join(filter(None, problems)) or "done")
         if close_after:
             self._window.close_panel()
 

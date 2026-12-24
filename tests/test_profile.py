@@ -29,6 +29,13 @@ class Profiles(unittest.TestCase):
         file = self.profile.note(path) / "unsaved.md"
         return file.read_text() if file.exists() else None
 
+    def everything(self):
+        """All that is kept, with the text of the files."""
+        return {
+            path: path.read_text() if path.is_file() else None
+            for path in (self.root / "state").rglob("*")
+        }
+
     def open_vault(self, folder, when):
         folder.mkdir(exist_ok=True)
         place = self.profile.vault(folder)
@@ -94,6 +101,31 @@ class Profiles(unittest.TestCase):
         self.assertEqual(self.known(new / "stays.md"), "stays")
         self.assertEqual(self.known(self.notes / "leaves.md"), "leaves")
         self.assertEqual(self.profile.vaults(), [new])
+
+    def test_a_move_that_fails_is_taken_back(self):
+        one, two, three = (self.notes / f"{number}.md" for number in (1, 2, 3))
+        for path, text in ((one, "one"), (two, "two"), (three, "three")):
+            self.know(path, text)
+        blocked = self.notes / "blocked" / "3.md"
+        self.profile.vault(blocked.parent).parent.write_text("in the way")
+        before = self.everything()
+        with self.assertRaises(OSError):
+            self.profile.move([(one, two), (two, one), (three, blocked)])
+        self.assertEqual(self.everything(), before)
+
+    def test_taken_back_into_a_folder_whose_name_was_used_again(self):
+        old, new = self.notes / "work", self.notes / "archive"
+        note, blocked = self.notes / "a.md", self.notes / "blocked" / "deep" / "b.md"
+        self.know(old / "plan.md", "plan")
+        self.know(note, "a")
+        self.know(self.notes / "b.md", "b")
+        new.mkdir()  # the files are there already
+        self.profile.vault(self.notes / "blocked").parent.write_text("in the way")
+        before = self.everything()
+        moves = [(old, new), (note, old / "a.md"), (self.notes / "b.md", blocked)]
+        with self.assertRaises(OSError):
+            self.profile.move(moves)
+        self.assertEqual(self.everything(), before)
 
     def test_nothing_from_a_deleted_note_sticks_to_another(self):
         gone, other = self.notes / "gone.md", self.notes / "other.md"

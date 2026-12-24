@@ -312,10 +312,15 @@ class Session:
         try:
             self._profile.move(changes.moves)
         except OSError as error:
-            problem = f"unsaved text did not move along: {error.strerror}"
+            problem = f"history and unsaved text did not move along: {error.strerror}"
         notes, self._notes = self._notes, {}
         for path, files in notes.items():
-            path = changes.relocate(path)
-            files.place = self._profile.note(path)
-            self._notes[path] = files
+            new = changes.relocate(path)
+            if problem and new != path:
+                # What is there stays there, under the old name. The note is still open,
+                # so _store() soon keeps its text under the new one.
+                files.close()
+                continue
+            files.place = self._profile.note(new)
+            self._notes[new] = files
         return problem

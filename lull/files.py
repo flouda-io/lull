@@ -4,6 +4,8 @@
 import hashlib
 import os
 import re
+import uuid
+from contextlib import suppress
 from pathlib import Path
 from urllib.parse import quote
 
@@ -42,13 +44,15 @@ def write(path, data):
     """Replace a file in one step, so that a crash can't leave half a note. A link stays a
     link: the file it leads to gets replaced."""
     path = path.resolve()
-    new = path.with_name(f".{path.name}.lull-new")
+    # A name of its own, because another window could write the same file. Without the
+    # note's name, which may be as long as names can get.
+    new = path.with_name(f".lull-{uuid.uuid4()}")
     try:
-        with new.open("wb") as file:
+        with new.open("xb") as file:
             file.write(data)
             file.flush()
             os.fsync(file.fileno())
-        if path.exists():
+        with suppress(FileNotFoundError):  # then there are no permissions to keep
             new.chmod(path.stat().st_mode & 0o7777)
         new.replace(path)
     finally:

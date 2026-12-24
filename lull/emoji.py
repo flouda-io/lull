@@ -16,6 +16,7 @@ NOTHING = re.compile("")
 _WORD = re.compile(r"[\w+]+")
 _DATA = "/org/gtk/libgtk/emoji/en.data"
 _SHAPE = "a(aussasasu)"  # the characters, the name and keywords twice, and the group
+_SKIN_COLORS = range(0x1F3FB, 0x1F400)
 
 
 class Emoji(NamedTuple):
@@ -65,6 +66,12 @@ def _all_start(typed, words):
     return all(any(word.startswith(part) for word in words) for part in typed)
 
 
+def _sign(codes):
+    """The list has the lightest skin color where any could go, and a 0 where the sign
+    would be a plain one without U+FE0F, which asks for the colorful one."""
+    return "".join(chr(code or 0xFE0F) for code in codes if code not in _SKIN_COLORS)
+
+
 @lru_cache(maxsize=1)
 def all_emoji():
     """Read when the first one is typed. Without GTK's list there are none."""
@@ -74,8 +81,7 @@ def all_emoji():
         return []
     found = GLib.Variant.new_from_bytes(GLib.VariantType.new(_SHAPE), data, True)
     return [
-        # A 0 is where a skin color could go.
-        make_emoji("".join(chr(code) for code in codes if code), name, keywords)
+        make_emoji(_sign(codes), name, keywords)
         for codes, name, _, keywords, *_ in found.unpack()
     ]
 
