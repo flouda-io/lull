@@ -7,7 +7,18 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from lull.files import write
+from lull.files import as_text, write
+
+
+class Text(unittest.TestCase):
+    def test_text(self):
+        self.assertEqual(as_text("iş\n".encode()), "iş\n")
+        self.assertEqual(as_text(b""), "")
+
+    def test_no_text(self):
+        for data in (b"before\0after", b"\0", b"\xff"):
+            with self.subTest(data), self.assertRaises(UnicodeDecodeError):
+                as_text(data)
 
 
 class Write(unittest.TestCase):

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from lull.files import has_ending
+from lull.unfinished import ASIDE, COPY, PREFIX, Plan
 
 INDENT = 4  # spaces for each folder that a line is in
 
@@ -185,8 +186,15 @@ def apply(root, changes, trash):
 
     Everything that moves waits in a hidden folder first. That way names can be
     swapped, and folders can change places with what is in them. What goes to the trash
-    waits there too, because only the trash can't be undone: it comes last."""
-    waiting = Path(tempfile.mkdtemp(prefix=".lull-", dir=root))
+    waits there too, because only the trash can't be undone: it comes last.
+
+    After a crash, recover() puts it all back."""
+    waiting = Path(tempfile.mkdtemp(prefix=PREFIX, dir=root))
+    try:
+        plan = Plan(waiting)
+    except OSError:
+        waiting.rmdir()
+        raise
     moved, made, copied, trashed = [], [], [], []
 
     def move(path, target):
@@ -201,7 +209,7 @@ def apply(root, changes, trash):
         """The trash remembers where something was, to restore it. So it goes back
         there for a moment, and whatever has that place now steps aside."""
         folders = []
-        aside = waiting / "aside"
+        aside = waiting / ASIDE
         try:
             _make_folders(origin.parent, folders)
             taken = os.path.lexists(origin)
@@ -224,7 +232,7 @@ def apply(root, changes, trash):
     try:
         arriving = []
         for number, (origin, target) in enumerate(changes.copies):
-            place = waiting / f"copy-{number}"
+            place = waiting / f"{COPY}{number}"
             copied.append(place)
             _copy(origin, place)
             arriving.append((target, place, False))
@@ -232,6 +240,7 @@ def apply(root, changes, trash):
         # The deepest first, so that everything gets out of a folder before it goes.
         leaving = [*changes.moves, *((path, None) for path in changes.trash)]
         leaving.sort(key=lambda one: _depth(one[0]), reverse=True)
+        plan.write(root, leaving)
         unwanted = []
         for number, (origin, target) in enumerate(leaving):
             place = waiting / str(number)
@@ -262,6 +271,7 @@ def apply(root, changes, trash):
     finally:
         for place in copied:
             _remove_copy(place)
+        plan.close()
         try:
             waiting.rmdir()
         except OSError:

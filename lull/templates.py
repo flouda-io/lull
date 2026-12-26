@@ -2,7 +2,7 @@
 """The notes in the vault's templates folder, whose text :template puts in a note."""
 
 from lull.broken_links import name_links
-from lull.files import find_notes, read
+from lull.files import as_text, find_notes, read
 
 FOLDER = "templates"
 
@@ -23,7 +23,7 @@ def template_text(root, name, note):
     data = read(path)
     if data is None:
         return None
-    return name_links(data.decode(), path.parent, note, (), images=True).strip("\n")
+    return name_links(as_text(data), path.parent, note, (), images=True).strip("\n")
 
 
 def use_template(window, name):

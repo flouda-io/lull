@@ -2,6 +2,7 @@
 """Writes a note to its file, and what was there into its history. Knows nothing about
 windows."""
 
+import os
 from functools import partial
 from typing import NamedTuple
 
@@ -21,7 +22,7 @@ class Saved(NamedTuple):
 
 def save(path, data, versions, known, force=False, base=None, asides=(), images=None):
     """Raises NotSaved if the file does not have the content with the fingerprint known,
-    unless force is set. base is the version that data was made from, if it is not the
+    or is read-only, unless force is set. base is the version that data was made from, if it is not the
     current one. asides is text of this note that was never written: the history gets it,
     because nothing else will have it any more. images are ImageMoves, if any."""
     problem = ""
@@ -30,6 +31,10 @@ def save(path, data, versions, known, force=False, base=None, asides=(), images=
         if not force and there is not None and fingerprint(there) != known:
             why = "already exists" if known is None else "changed on disk"
             raise NotSaved(f"{path.name} {why} (:w! overwrites it)")
+        # Replacing a file only takes write access to its folder, so nothing else would
+        # stop this.
+        if not force and there is not None and not os.access(path, os.W_OK):
+            raise NotSaved(f"{path.name} is read-only (:w! overwrites it)")
         if there is not None and (there != data or asides):
             when = path.stat().st_mtime
             problem = keep(versions, there, when, original=True)

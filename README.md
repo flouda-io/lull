@@ -126,14 +126,14 @@ The usual vim keys work. These are worth knowing:
 | `:qa!` | close Lull and drop all unsaved changes, and all notes without a name |
 | `:wa` `:wqa` | save all open notes that have a name, and also close Lull |
 | `:w name` | name a new note, or save a copy of this one |
-| `:w!` | save even if the file changed on disk or already exists |
+| `:w!` | save even if the file is read-only, changed on disk or already exists |
 | `:new` | start an empty note. `:w name` names it |
 | `:template name` | put the text of a note from `templates/` in this one |
 | `:vault folder` | go on in another folder, in the same window |
 | `:vault` | show which folder this is |
 | `:e name` | open a note, or start a new one, in this vault |
 | `:e` | read this note from disk again |
-| `:e!` | the same, and drop unsaved changes |
+| `:e!` | the same, and drop unsaved changes. Without a file, your text stays |
 | `:read-only` | never show the source, and refuse edits |
 | `:source` | show nothing but the plain markdown text |
 | `:live` | how a note starts: source on the cursor's line only |
@@ -328,6 +328,9 @@ dimmed. A dot means unsaved changes.
 
 The end of a long name scrolls into sight when the cursor gets there.
 
+If Lull or the computer crashes in the middle of such changes, the next start in this
+folder puts everything back that did not go to the trash yet, and says so.
+
 Hidden files are not listed. Opening or closing a folder clears the undo history.
 
 ## Colors
@@ -412,6 +415,7 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | `vault_search.py` | searches all notes, in small steps |
 | `line_origins.py` | remembers which file each of its lines stands for |
 | `file_changes.py` | turns the edited list into changes on disk |
+| `unfinished.py` | puts files back after a crash in the middle of that |
 
 `data/` has the logo and the entry for application launchers, and `packaging/` the Arch
 package.

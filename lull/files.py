@@ -40,6 +40,15 @@ def read(path):
         return None
 
 
+def as_text(data):
+    """Raises UnicodeDecodeError if it is not text. That includes a NUL byte: it is valid
+    UTF-8, but GTK takes it for the end of the text, and the rest would get lost."""
+    nul = data.find(b"\0")
+    if nul >= 0:
+        raise UnicodeDecodeError("utf-8", data, nul, nul + 1, "NUL byte")
+    return data.decode()
+
+
 def write(path, data):
     """Replace a file in one step, so that a crash can't leave half a note. A link stays a
     link: the file it leads to gets replaced."""

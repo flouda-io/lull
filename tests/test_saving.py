@@ -39,6 +39,16 @@ class Saving(unittest.TestCase):
         self.assertEqual(self.path.read_text(), "two")
         self.assertEqual(self.history(), ([("one", None), ("two", "one")], "two"))
 
+    def test_read_only(self):
+        self.save("one")
+        self.path.chmod(0o444)
+        with self.assertRaisesRegex(NotSaved, "read-only"):
+            self.save("two", "one")
+        self.assertEqual(self.path.read_text(), "one")
+        self.save("two", "one", force=True)
+        self.assertEqual(self.path.read_text(), "two")
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o444)
+
     def test_text_that_was_set_aside(self):
         """Going back to an earlier version, and writing that or something else."""
         for text in ("one", "three"):

@@ -12,7 +12,7 @@ import zlib
 from contextlib import contextmanager
 from typing import NamedTuple
 
-from lull.files import fingerprint, read, write
+from lull.files import as_text, fingerprint, read, write
 
 MOST = 1000  # for each note
 
@@ -116,7 +116,7 @@ class Versions:
     def text(self, version):
         """What data() returns, as text. Raises OSError if it is not text."""
         try:
-            return self.data(version).decode()
+            return as_text(self.data(version))
         except UnicodeDecodeError as error:
             raise OSError(0, "it is not text") from error
 

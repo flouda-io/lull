@@ -4,7 +4,7 @@
 from pathlib import Path
 from typing import NamedTuple
 
-from lull.files import read, walk_notes
+from lull.files import as_text, read, walk_notes
 
 MOST = 300  # lines. Typing on is quicker than reading more
 BEFORE = 20  # letters shown before the first match in a line
@@ -66,7 +66,7 @@ def search(pattern, opened, paths):
             yield None
             continue
         try:
-            text = (read(path) or b"").decode()
+            text = as_text(read(path) or b"")
         except (OSError, UnicodeDecodeError):
             continue
         hits = find_hits(pattern, text, left)

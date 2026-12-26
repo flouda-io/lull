@@ -6,7 +6,7 @@ import time
 
 from gi.repository import GLib
 
-from lull.files import fingerprint, read, short
+from lull.files import as_text, fingerprint, read, short
 from lull.image_moves import goes
 from lull.session_files import (
     Broken,
@@ -139,7 +139,7 @@ class Session:
             if data is None and not start:
                 return None, problem  # the file is gone, and nothing was unsaved
             try:
-                text = (data or b"").decode()
+                text = as_text(data or b"")
             except UnicodeDecodeError:
                 return None, "not a text file"
             saved = True

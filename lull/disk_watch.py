@@ -3,7 +3,7 @@
 
 from gi.repository import Gio, GLib
 
-from lull.files import fingerprint, read
+from lull.files import as_text, fingerprint, read
 
 QUIET = 300  # milliseconds without a change, so that the other program is done
 
@@ -93,7 +93,7 @@ class DiskWatch:
             else:
                 old = note.text.encode() if note.on_disk else None
                 try:
-                    note.take(data.decode(), data)
+                    note.take(as_text(data), data)
                 except UnicodeDecodeError:
                     note.set_apart()
                     return "not a text file any more, your text is still here"

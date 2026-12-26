@@ -24,7 +24,7 @@ from lull.completions import complete
 from lull.disk_watch import DiskWatch
 from lull.edited import EditedNotes
 from lull.explorer import Explorer
-from lull.files import fingerprint, note_path, read, short, write
+from lull.files import as_text, fingerprint, note_path, read, short, write
 from lull.history import History, Place
 from lull.history_tab import HistoryTab
 from lull.image_moves import ImageMoves, correct, goes
@@ -43,6 +43,7 @@ from lull.session_files import StoredPanel
 from lull.suggestions import SuggestionList
 from lull.text_changes import find_changes
 from lull.undo import Undo
+from lull.unfinished import recover
 from lull.versions import EMPTY, Damaged, Versions
 from lull.vim_memory import VimMemory
 from lull.zoom import KEYS as ZOOM_KEYS
@@ -155,8 +156,9 @@ class Window(Adw.ApplicationWindow):
         problem = self._session.open(folder)
         news = self._begin(path)
         if problem:
-            self.say(f"notes without a name are not kept here: {problem}")
-        elif news:
+            problem = f"notes without a name are not kept here: {problem}"
+            news = "; ".join(filter(None, (problem, news)))
+        if news:
             self.say(news)
         elif profile.is_new and profile.name != DEFAULT:
             self.say(f"new profile: {profile.name}")
@@ -433,7 +435,9 @@ class Window(Adw.ApplicationWindow):
     def _begin(self, path=None):
         """Bring back the session, and open a note if there is a path. Returns what
         there is to say about it, or ""."""
-        news = self._session.restore()
+        # First, because the session may have notes that it puts back.
+        recovered = recover(self.folder)
+        news = "; ".join(filter(None, (recovered, self._session.restore())))
         self._show(self.open_notes[0] if self.open_notes else self.new_note())
         if path:
             self.open_note(path, start=True)
@@ -663,7 +667,7 @@ class Window(Adw.ApplicationWindow):
         """Its text and exact content, or None if that fails."""
         try:
             data = read(path)
-            return (data.decode() if data is not None else ""), data
+            return as_text(data or b""), data
         except OSError as error:
             self.say(f"can't open {path.name}: {error.strerror}")
         except UnicodeDecodeError:
@@ -687,11 +691,15 @@ class Window(Adw.ApplicationWindow):
             self.say("open what? :e name")
         elif self.find_note(path) is not note:
             self.open_note(path, start=True)
-        elif note.modified and not force:
-            self.say("unsaved changes: :w first, or :e! to drop them")
         else:
             found = self._read(note.path)
-            if found:
+            if not found:
+                return
+            if found[1] is None:  # the text here may be all that is left of it
+                self.say("there is no file to read, your text stays (:w creates it)")
+            elif note.modified and not force:
+                self.say("unsaved changes: :w first, or :e! to drop them")
+            else:
                 note.fill(*found)
 
     def close_note(self, note=None, force=False):
