@@ -115,6 +115,7 @@ class LivePreview:
         self._images = ImageLayout(view, find_image, self.lay_out_images)
 
         self._lines = []
+        self._parsed = {}  # what parse() found last time, see there
         self._starts = [0]  # character offset where each line starts
         self._raw = (0, 0)  # first and last line shown raw
         self._raw_anchor = None  # where a visual block starts, if there is one
@@ -298,7 +299,8 @@ class LivePreview:
         start, end = self._buffer.get_bounds()
         old = self._lines
         # True: include hidden characters. Leaving them out would lose text.
-        new = parse(self._buffer.get_text(start, end, True), self._highlight)
+        text = self._buffer.get_text(start, end, True)
+        new = parse(text, self._highlight, self._parsed)
 
         shared = min(len(old), len(new))
         above = 0

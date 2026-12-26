@@ -182,8 +182,11 @@ _NOTE = re.compile(r"[^#]*\.md(#.*)?", re.IGNORECASE)
 _WHOLE_LINES = {"code_block", "quote"}
 
 
-def parse(text, highlight):
-    """highlight(language, code) gives (start, end, "#rrggbb") for parts of code."""
+def parse(text, highlight, cache=None):
+    """highlight(language, code) gives (start, end, "#rrggbb") for parts of code. cache is
+    a dict that makes parsing nearly the same text again faster: give the same one each
+    time, empty at first. It only keeps what the last text needed."""
+    known, used = {} if cache is None else cache, {}
     source = text.encode()
     raw_lines = source.split(b"\n")
     spans = [[] for _ in raw_lines]
@@ -303,6 +306,52 @@ def parse(text, highlight):
         add_link(image, target, text)
 
     def add_inline(ranges):
+        """Style what is in the text of a block, or do again what that gave last time."""
+        top, bottom = ranges[0].start_point.row, ranges[-1].end_point.row
+        rows_here = range(top, min(bottom + 1, len(raw_lines)))
+        # Whole lines, because what is around the ranges matters too, such as for an
+        # image that has to be alone on its line. Only the rows may differ.
+        key = (
+            b"\n".join(raw_lines[top : bottom + 1]),
+            tuple(
+                (
+                    part.start_point.row - top,
+                    part.start_point.column,
+                    part.end_point.row - top,
+                    part.end_point.column,
+                )
+                for part in ranges
+            ),
+        )
+        found = used.get(key) or known.get(key)
+        if found is None:
+            before = [
+                (len(spans[row]), len(links[row]), len(addresses[row]), images[row])
+                for row in rows_here
+            ]
+            find_inline(ranges)
+            found = tuple(
+                (
+                    spans[row][old_spans:],
+                    links[row][old_links:],
+                    addresses[row][old_addresses:],
+                    images[row] if images[row] is not old_image else None,
+                )
+                for row, (old_spans, old_links, old_addresses, old_image) in zip(
+                    rows_here, before, strict=True
+                )
+            )
+        else:
+            for row, (its_spans, its_links, its_addresses, image) in zip(
+                rows_here, found, strict=True
+            ):
+                spans[row] += its_spans
+                links[row] += its_links
+                addresses[row] += its_addresses
+                images[row] = image or images[row]
+        used[key] = found
+
+    def find_inline(ranges):
         styles, taken = [], []  # taken is where no address can start
         notes = set()  # where a ![](plan.md) starts
         # The nodes are gone after this loop, so keep only where they are.
@@ -530,6 +579,9 @@ def parse(text, highlight):
         add_table(top, bottom)
     for markers in ordered.values():
         correct_numbers(markers)
+    if cache is not None:
+        cache.clear()
+        cache.update(used)
 
     result = []
     for row, raw in enumerate(raw_lines):
