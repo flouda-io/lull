@@ -127,7 +127,9 @@ def faded(color, alpha):
 
 
 def _hex(red, green, blue):
-    return "#" + "".join(f"{round(part * 255):02x}" for part in (red, green, blue))
+    # libadwaita's own colors can be a bit more vivid than #rrggbb can say.
+    parts = (min(max(part, 0), 1) for part in (red, green, blue))
+    return "#" + "".join(f"{round(part * 255):02x}" for part in parts)
 
 
 def to_hex(color):

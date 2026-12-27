@@ -3,7 +3,7 @@
 
 from gi.repository import GLib, Graphene, Gtk, GtkSource, Pango
 
-from lull.colors import faded
+from lull.colors import faded, to_hex
 from lull.note_view import MARGIN, NoteView, fill
 from lull.preview import Decorations
 from lull.suggestions import Suggestion, best
@@ -377,5 +377,4 @@ def _line_end(start):
 
 
 def _hex(color):
-    parts = (color.red, color.green, color.blue, color.alpha)
-    return "#" + "".join(f"{round(part * 255):02x}" for part in parts)
+    return f"{to_hex(color)}{round(color.alpha * 255):02x}"
