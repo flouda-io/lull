@@ -440,6 +440,8 @@ a copy: Lull is developed in [its own repository](https://git.flouda.net/arch/lu
 [Taking part](https://github.com/flouda-io/lull/blob/main/CONTRIBUTING.md) says what fits, and
 how a change gets in.
 
+[Claude](https://claude.com/claude-code), Anthropic's AI, is a contributor to Lull.
+
 ## License
 
 GPL-3.0-or-later
