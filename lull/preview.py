@@ -31,7 +31,12 @@ SIGNS = {
     "rule": "clear",
     "renumbered": "clear",
     "pipe": "clear",
+    "fence": "clear",  # not hidden, or nothing would be left on the line
 }
+
+
+# Those that the view draws nothing for.
+NOT_DRAWN = {"pipe", "fence"}
 
 
 class Decorations(NamedTuple):
@@ -118,6 +123,8 @@ class LivePreview:
         self._parsed = {}  # what parse() found last time, see there
         self._starts = [0]  # character offset where each line starts
         self._raw = (0, 0)  # first and last line shown raw
+        self._in_use = True  # is the keyboard here?
+        self._raw_shown = True  # and was it at the last update?
         self._raw_anchor = None  # where a visual block starts, if there is one
         self._last_cursor = 0
         self._text_changed = True
@@ -171,6 +178,13 @@ class LivePreview:
         self._tables.forget_plans(all_raw=self._revealed or not self.hide_marks)
         self._paint(0, len(self._lines) - 1)
         self._view.measure_again()
+
+    def set_in_use(self, in_use):
+        """While the keyboard is somewhere else, no line has to show its source. This
+        waits for the next update, because lines that move would mislead a click."""
+        if in_use != self._in_use:
+            self._in_use = in_use
+            self._schedule()
 
     def set_raw_anchor(self, mark):
         self._raw_anchor = mark
@@ -256,11 +270,13 @@ class LivePreview:
             self._raw_marks, self._starts[self._raw[0]], self._starts[self._raw[1]]
         )
 
+        turned = self._raw_shown != self._in_use
+        self._raw_shown = self._in_use
         if self._tables.crowded:
             self.lay_out()
         if repaint:
             self._paint(*repaint)
-        if old_raw != self._raw:
+        if old_raw != self._raw or turned:
             for line in range(old_raw[0], old_raw[1] + 1):
                 if not self._raw[0] <= line <= self._raw[1]:
                     self._paint_marks(line)
@@ -414,7 +430,7 @@ class LivePreview:
 
     def _shown_raw(self, line):
         everything = self._revealed or not self.hide_marks
-        here = self._raw[0] <= line <= self._raw[1]
+        here = self._raw_shown and self._raw[0] <= line <= self._raw[1]
         if everything:
             return True
         if self.mode == "read-only":
@@ -454,7 +470,7 @@ class LivePreview:
         found, raw = self._lines[line], self._shown_raw(line)
         sign = number = None
         for span in self._lines[line].spans:
-            if span.kind == "pipe" or SIGNS.get(span.kind) != "clear" or raw:
+            if span.kind in NOT_DRAWN or SIGNS.get(span.kind) != "clear" or raw:
                 continue  # nothing is drawn for it
             where = self._starts[line] + span.start
             if span.kind == "renumbered":

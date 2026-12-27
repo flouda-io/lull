@@ -2,6 +2,7 @@
 """The window: which notes are open, their files and links. bin/lull starts it."""
 
 import argparse
+import os
 import re
 from functools import partial
 from pathlib import Path
@@ -341,6 +342,7 @@ class Window(Adw.ApplicationWindow):
 
     def _on_focus(self, *_):
         self.note.view.queue_draw()  # only the active side shows its current line
+        self.note.preview.set_in_use(not self._in_panel)
         tab = self._history_tab
         tab.set_in_use(self._in_panel and self._panel.tab is tab)
         self._panel.tab.view.queue_draw()
@@ -411,6 +413,9 @@ class Window(Adw.ApplicationWindow):
                     missed.append(path.name)
                     continue
                 new = correct(data.decode(), addresses).encode()
+                if new != data and not os.access(path, os.W_OK):
+                    missed.append(path.name)  # replacing it would work all the same
+                    continue
                 if new != data:
                     when = path.stat().st_mtime
                     problem = self.keep_version(path, data, when, original=True)
@@ -582,6 +587,7 @@ class Window(Adw.ApplicationWindow):
         self.open_notes.insert(0, note)
         self._stack.set_visible_child(note.widget)
         (self._panel.tab if in_panel else note).view.grab_focus()
+        note.preview.set_in_use(not in_panel)
         if left in self.open_notes and left.blank:
             self._forget(left)  # nothing was written there
         self._show_path()

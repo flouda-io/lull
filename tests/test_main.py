@@ -30,6 +30,19 @@ class CorrectAddresses(unittest.TestCase):
         self.assertEqual(self.correct(""), missed)
         self.assertEqual(self.correct("disk full"), f"note.md: disk full; {missed}")
 
+    def test_leaves_a_read_only_note_alone(self):
+        window = SimpleNamespace(
+            find_note=lambda _: None,
+            _session=SimpleNamespace(has_unsaved=lambda _: False),
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "note.md")
+            path.write_text("[x](old.md)")
+            path.chmod(0o444)
+            said = Window.correct_addresses(window, {path: {"old.md": "new.md"}})
+            self.assertEqual(path.read_text(), "[x](old.md)")
+        self.assertEqual(said, "links not corrected in note.md")
+
 
 class QuitNote(unittest.TestCase):
     def quit(self, *notes, force=False):

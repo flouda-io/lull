@@ -27,6 +27,7 @@ _CALLOUT_KINDS = {
 
 class Span(NamedTuple):
     # "mark" is syntax that may be hidden. "pipe" is what separates table cells.
+    # "fence" is a ``` alone on its line.
     # "bullet", "rule", "renumbered" and TASKS
     # are syntax that may be replaced by a drawing. "#rrggbb" is code in that color.
     # The rest are styles.
@@ -109,7 +110,7 @@ _BLOCKS = Grammar(
     (setext_heading (setext_h1_underline) @underline) @h1
     (setext_heading (setext_h2_underline) @underline) @h2
     (fenced_code_block) @code_block
-    (fenced_code_block_delimiter) @dim
+    (fenced_code_block_delimiter) @fence
     (info_string) @dim
     (fenced_code_block
       (info_string (language) @language)
@@ -189,6 +190,8 @@ def parse(text, highlight, cache=None):
     known, used = {} if cache is None else cache, {}
     source = text.encode()
     raw_lines = source.split(b"\n")
+    if raw_lines[-1]:
+        source += b"\n"  # or a ``` on the last line would not end the code
     spans = [[] for _ in raw_lines]
     links = [[] for _ in raw_lines]
     guides = [[] for _ in raw_lines]
@@ -238,6 +241,11 @@ def parse(text, highlight, cache=None):
                 continue
             if kind == "heading_mark":
                 # The space after the # is part of the syntax too.
+                while raw[last : last + 1] in (b" ", b"\t"):
+                    last += 1
+                shown_as = "mark"
+            elif kind == "fence" and raw[last:].strip():
+                # Only the language stays in sight.
                 while raw[last : last + 1] in (b" ", b"\t"):
                     last += 1
                 shown_as = "mark"

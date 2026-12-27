@@ -8,7 +8,8 @@ doesn't go in.
 ## What works
 
 - **Live preview:** markdown is styled as you write. Its syntax is hidden, except
-  on the cursor's line and on selected lines, which show the source.
+  on the cursor's line and on selected lines, which show the source. While the keyboard
+  is in the side panel, all of it is hidden.
 - **Vim keys:** including visual block mode, search as you type, and `:` commands.
 - **Your theme:** all colors come from your GTK theme.
 - **Links:** follow them to headings, other notes and the web, and come back. Plain

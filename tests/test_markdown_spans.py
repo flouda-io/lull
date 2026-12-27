@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tries that parsing with a cache gives the same as without. Run it with
-python -m unittest tests/test_markdown_spans.py"""
+"""Tries what is hidden around code, and that parsing with a cache gives the same as
+without. Run it with python -m
+unittest tests/test_markdown_spans.py"""
 
 import random
 import unittest
@@ -50,6 +51,33 @@ PIECES += ("ş", " ", "    ", "```\n", "# ", "https://a.org", "<", "\\", "~~", "
 
 def colors(_language, code):
     return [(0, len(code), "#ffffff")] if code else []
+
+
+class Fences(unittest.TestCase):
+    def kinds(self, text):
+        """What is a fence, and what is hidden, on each line."""
+        return [
+            [
+                (span.kind, line.text[span.start : span.end])
+                for span in line.spans
+                if span.kind in ("fence", "mark", "dim")
+            ]
+            for line in parse(text, colors)
+        ]
+
+    def test_only_the_language_stays(self):
+        found = self.kinds("``` python\nx = 1\n```")
+        self.assertEqual(found[0], [("mark", "``` "), ("dim", "python")])
+        self.assertEqual(found[1:], [[], [("fence", "```")]])
+
+    def test_without_a_language(self):
+        found = self.kinds("~~~~\nx\n~~~~  ")
+        self.assertEqual(found, [[("fence", "~~~~")], [], [("fence", "~~~~")]])
+
+    def test_in_a_quote(self):
+        found = self.kinds("> ```\n> x\n> ```")
+        self.assertIn(("fence", "```"), found[0])
+        self.assertIn(("fence", "```"), found[2])
 
 
 class Cache(unittest.TestCase):
