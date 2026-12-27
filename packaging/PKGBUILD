@@ -4,7 +4,7 @@
 # It packages what is committed in this repository, not unsaved or uncommitted changes.
 
 pkgname=lull
-pkgver=1.1
+pkgver=1.2
 pkgrel=1
 pkgdesc="A calm markdown editor with vim keys"
 arch=('any')
