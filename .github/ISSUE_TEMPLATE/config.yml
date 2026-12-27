@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problems
+    url: https://github.com/flouda-io/lull/blob/main/CONTRIBUTING.md
+    about: Please not in an issue. This page says where.

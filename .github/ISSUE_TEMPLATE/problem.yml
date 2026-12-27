@@ -1,0 +1,33 @@
+name: Problem
+description: Something doesn't work as it should
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public, so leave out anything private from your notes. If text seems to be gone, look in the History tab first: `Ctrl+Shift+H`.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead
+    validations:
+      required: true
+  - type: textarea
+    id: note
+    attributes:
+      label: A piece of markdown that shows it
+      description: If it depends on what is in the note. As short as possible
+      render: markdown
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: "On Arch: pacman -Q lull gtk4 gtksourceview5. Otherwise your system, and the commit of Lull"
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Messages
+      description: What Lull prints when you start it in a terminal, if anything
+      render: text

@@ -33,14 +33,16 @@ doesn't go in.
 ## Running it
 
 Lull is developed on Arch Linux with Hyprland. To install it as a package, with everything it
-needs, go to `packaging/` in this repository and run:
+needs:
 
 ```bash
+git clone https://github.com/flouda-io/lull.git
+cd lull/packaging
 makepkg -fsi
 ```
 
-That packages what is committed. Run it again to update Lull, and remove it with
-`sudo pacman -R lull`. Your notes, sessions and history always stay.
+That packages what is committed. To update Lull, run `git pull` and `makepkg -fsi` there.
+`sudo pacman -R lull` removes it. Your notes, sessions and history always stay.
 
 ### From the repository
 
@@ -430,6 +432,13 @@ python -m unittest tests/test_*.py
 ## Not planned
 
 Plugins, a graph view, ribbons, sync, a tab bar over the note, or a maze of settings.
+
+## Taking part
+
+Problems, ideas and changes are welcome [on GitHub](https://github.com/flouda-io/lull). That is
+a copy: Lull is developed in [its own repository](https://git.flouda.net/arch/lull).
+[Taking part](https://github.com/flouda-io/lull/blob/main/CONTRIBUTING.md) says what fits, and
+how a change gets in.
 
 ## License
 
