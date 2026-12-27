@@ -32,8 +32,27 @@ doesn't go in.
 
 ## Running it
 
-Lull is developed on Arch Linux with Hyprland. To install it as a package, with everything it
-needs:
+Lull is developed on Arch Linux with Hyprland. On Arch, and systems based on it, install it
+[from the AUR](https://aur.archlinux.org/packages/lull), with everything it needs. With an AUR
+helper such as `paru` or `yay`:
+
+```bash
+paru -S lull
+```
+
+Or without one:
+
+```bash
+git clone https://aur.archlinux.org/lull.git
+cd lull
+makepkg -si
+```
+
+`sudo pacman -R lull` removes it. Your notes, sessions and history always stay.
+
+### The newest commit
+
+To package what is not released yet, build it from this repository:
 
 ```bash
 git clone https://github.com/flouda-io/lull.git
@@ -42,7 +61,6 @@ makepkg -fsi
 ```
 
 That packages what is committed. To update Lull, run `git pull` and `makepkg -fsi` there.
-`sudo pacman -R lull` removes it. Your notes, sessions and history always stay.
 
 ### From the repository
 
