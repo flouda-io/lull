@@ -1,5 +1,7 @@
 # Lull
 
+<img src="data/net.flouda.Lull.svg" alt="Lull logo" width="96">
+
 A calm markdown editor for GTK, with vim keys.
 
 The name is the test: if something doesn't belong in an app called Lull, it
@@ -372,6 +374,106 @@ in `~/.config/gtk-4.0/gtk.css` and restart Lull:
 | Text | `bold` `bullet` `code` `link` `target` (a link's address) |
 | Callouts, such as `[!NOTE]` | `note` `tip` `important` `warning` `caution` |
 | Code blocks | `keyword` `string` `function` `type` `number` |
+
+### The author's colors
+
+These are the defaults of [Veonar](https://git.flouda.net/veonar/veonar), a desktop with
+Lull as its markdown editor: Gruvbox, dark, with a green accent. The first part only changes
+Lull:
+
+```css
+@define-color lull_text #fbf1c7;
+@define-color lull_h1 #cc241d;
+@define-color lull_h2 #d79921;
+@define-color lull_h3 #98971a;
+@define-color lull_h4 #689d6a;
+@define-color lull_h5 #458588;
+@define-color lull_h6 #b16286;
+@define-color lull_link #d65d0e;
+@define-color lull_target #98971a;
+@define-color lull_bold #d79921;
+@define-color lull_bullet #ebdbb2;
+@define-color lull_important #b16286;
+```
+
+Lull takes everything else, such as the page, the panel and code, from the colors of your
+theme. For the whole look, add these too. They recolor **all** GTK 4 and libadwaita apps that
+read this file, not just Lull:
+
+```css
+@define-color accent_bg_color #b8bb26;
+@define-color accent_fg_color #282828;
+@define-color accent_color #b8bb26;
+@define-color destructive_bg_color #ea6962;
+@define-color destructive_fg_color #282828;
+@define-color destructive_color #ea6962;
+@define-color error_bg_color #ea6962;
+@define-color error_fg_color #282828;
+@define-color error_color #ea6962;
+@define-color success_bg_color #8ec07c;
+@define-color success_fg_color #282828;
+@define-color success_color #8ec07c;
+@define-color warning_bg_color #d8a657;
+@define-color warning_fg_color #282828;
+@define-color warning_color #d8a657;
+@define-color view_bg_color #282828;
+@define-color view_fg_color #d5c4a1;
+@define-color window_bg_color #282828;
+@define-color window_fg_color #d5c4a1;
+@define-color headerbar_bg_color #282828;
+@define-color headerbar_fg_color #d5c4a1;
+@define-color headerbar_border_color #d5c4a1;
+@define-color headerbar_backdrop_color #282828;
+@define-color headerbar_shade_color rgba(0, 0, 0, 0.36);
+@define-color headerbar_darker_shade_color rgba(0, 0, 0, 0.9);
+@define-color sidebar_bg_color #282828;
+@define-color sidebar_fg_color #d5c4a1;
+@define-color sidebar_backdrop_color #282828;
+@define-color sidebar_border_color rgba(0, 0, 0, 0.36);
+@define-color sidebar_shade_color rgba(0, 0, 0, 0.25);
+@define-color secondary_sidebar_bg_color #282828;
+@define-color secondary_sidebar_fg_color #d5c4a1;
+@define-color secondary_sidebar_backdrop_color #282828;
+@define-color secondary_sidebar_border_color rgba(0, 0, 0, 0.36);
+@define-color secondary_sidebar_shade_color rgba(0, 0, 0, 0.25);
+@define-color card_bg_color rgba(235, 219, 178, 0.07);
+@define-color card_fg_color #d5c4a1;
+@define-color card_shade_color rgba(0, 0, 0, 0.36);
+@define-color dialog_bg_color #32302f;
+@define-color dialog_fg_color #d5c4a1;
+@define-color popover_bg_color #32302f;
+@define-color popover_fg_color #d5c4a1;
+@define-color popover_shade_color rgba(0, 0, 0, 0.25);
+@define-color thumbnail_bg_color #32302f;
+@define-color thumbnail_fg_color #d5c4a1;
+@define-color shade_color rgba(0, 0, 0, 0.25);
+@define-color scrollbar_outline_color rgba(0, 0, 0, 0.95);
+@define-color panel_bg_color #282828;
+@define-color panel_fg_color #d5c4a1;
+```
+
+### The rest of the look
+
+Veonar's other defaults that show in Lull. They count for the whole desktop too:
+
+| What | Veonar's default |
+| --- | --- |
+| Style | dark |
+| Font | Adwaita Sans 11 |
+| Icons | Papirus-Dark |
+| Cursor | Bibata-Modern-Classic, size 24 |
+
+Install the font, icons and cursor first. Then:
+
+```bash
+gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+gsettings set org.gnome.desktop.interface font-name 'Adwaita Sans 11'
+gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark
+gsettings set org.gnome.desktop.interface cursor-theme Bibata-Modern-Classic
+gsettings set org.gnome.desktop.interface cursor-size 24
+```
+
+Code and tables use the desktop's monospace font. Veonar leaves that one as it is.
 
 ## The code
 
